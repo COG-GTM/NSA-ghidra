@@ -42,6 +42,9 @@ public class CoffFileHeaderTest extends AbstractGenericTest {
 	private static final int SYMBOL_PTR = TEXT_PTR + TEXT_SIZE;
 	private static final int SYMBOL_ENTRIES = 4; // 3 symbols + 1 auxiliary entry
 	private static final int TIMESTAMP = 0x60000000;
+	private static final int AOUT_MAGIC = 0x10b;
+	private static final int AOUT_VSTAMP = 0x0203;
+	private static final int AOUT_ENTRY = 0x1004;
 
 	private static final String LONG_SECTION_NAME = ".bss_with_a_long_name";
 	private static final String LONG_SYMBOL_NAME = "a_symbol_with_a_long_name";
@@ -88,21 +91,43 @@ public class CoffFileHeaderTest extends AbstractGenericTest {
 	 * string table, and three symbols (one with an auxiliary section record).
 	 */
 	private static byte[] buildCoff(ByteOrder order, short magic) {
+		return buildCoff(order, magic, false);
+	}
+
+	/**
+	 * Builds the same image as {@link #buildCoff(ByteOrder, short)}, optionally with an a.out
+	 * optional header between the file header and the section headers. Everything after the 
+	 * file header moves down by the size of the optional header.
+	 */
+	private static byte[] buildCoff(ByteOrder order, short magic, boolean optionalHeader) {
+		int shift = optionalHeader ? AoutHeader.SIZEOF : 0;
 		byte[] strings = (LONG_SECTION_NAME + "\0" + LONG_SYMBOL_NAME + "\0")
 				.getBytes(StandardCharsets.US_ASCII);
-		int stringTablePtr = SYMBOL_PTR + SYMBOL_ENTRIES * SYMBOL_SIZE;
+		int stringTablePtr = SYMBOL_PTR + shift + SYMBOL_ENTRIES * SYMBOL_SIZE;
 		ByteBuffer buf = ByteBuffer.allocate(stringTablePtr + 4 + strings.length).order(order);
 
 		buf.putShort(magic);
 		buf.putShort((short) 2); // f_nscns
 		buf.putInt(TIMESTAMP);
-		buf.putInt(SYMBOL_PTR);
+		buf.putInt(SYMBOL_PTR + shift);
 		buf.putInt(SYMBOL_ENTRIES);
-		buf.putShort((short) 0); // f_opthdr
+		buf.putShort((short) shift); // f_opthdr
 		buf.putShort((short) 0x104); // f_flags
 
+		if (optionalHeader) {
+			buf.putShort((short) AOUT_MAGIC);
+			buf.putShort((short) AOUT_VSTAMP);
+			buf.putInt(TEXT_SIZE); // tsize
+			buf.putInt(0); // dsize
+			buf.putInt(0x40); // bsize
+			buf.putInt(AOUT_ENTRY);
+			buf.putInt(0x1000); // text_start
+			buf.putInt(0x2000); // data_start
+		}
+
 		putShortName(buf, ".text");
-		putSectionBody(buf, 0x1000, TEXT_SIZE, TEXT_PTR, (int) CoffSectionHeaderFlags.STYP_TEXT);
+		putSectionBody(buf, 0x1000, TEXT_SIZE, TEXT_PTR + shift,
+			(int) CoffSectionHeaderFlags.STYP_TEXT);
 		putLongName(buf, LONG_SECTION_NAME_OFFSET);
 		putSectionBody(buf, 0x2000, 0x40, 0, (int) CoffSectionHeaderFlags.STYP_BSS);
 
@@ -263,6 +288,38 @@ public class CoffFileHeaderTest extends AbstractGenericTest {
 		assertEquals(SYMBOL_PTR, header.getSymbolTablePointer());
 		assertEquals(LONG_SECTION_NAME, header.getSections().get(1).getName());
 		assertEquals(3, header.getSymbols().size());
+		assertEquals(LONG_SYMBOL_NAME, header.getSymbols().get(2).getName());
+	}
+
+	@Test
+	public void testParseWithOptionalHeader() throws Exception {
+		byte[] bytes =
+			buildCoff(ByteOrder.LITTLE_ENDIAN, CoffMachineType.IMAGE_FILE_MACHINE_I386, true);
+		CoffFileHeader header = new CoffFileHeader(new ByteArrayProvider(bytes));
+		assertEquals(AoutHeader.SIZEOF, header.getOptionalHeaderSize());
+		header.parse(TaskMonitor.DUMMY);
+
+		AoutHeader aout = header.getOptionalHeader();
+		assertNotNull(aout);
+		assertEquals(AOUT_MAGIC, aout.getMagic());
+		assertEquals(AOUT_VSTAMP, aout.getVersionStamp());
+		assertEquals(TEXT_SIZE, aout.getTextSize());
+		assertEquals(0, aout.getInitializedDataSize());
+		assertEquals(0x40, aout.getUninitializedDataSize());
+		assertEquals(AOUT_ENTRY, aout.getEntry());
+		assertEquals(0x1000, aout.getTextStart());
+		assertEquals(0x2000, aout.getInitializedDataStart());
+
+		// Section headers and symbols are found after the optional header
+		List<CoffSectionHeader> sections = header.getSections();
+		assertEquals(2, sections.size());
+		assertEquals(".text", sections.get(0).getName());
+		assertEquals(TEXT_PTR + AoutHeader.SIZEOF, sections.get(0).getPointerToRawData());
+		assertEquals(0x1000, sections.get(0).getVirtualAddress());
+		assertEquals(LONG_SECTION_NAME, sections.get(1).getName());
+		assertEquals(0x2000, sections.get(1).getVirtualAddress());
+		assertEquals(3, header.getSymbols().size());
+		assertEquals("_main", header.getSymbols().get(1).getName());
 		assertEquals(LONG_SYMBOL_NAME, header.getSymbols().get(2).getName());
 	}
 
