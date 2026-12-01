@@ -17,6 +17,8 @@ package ghidra.app.util.bin.format.mz;
 
 import static org.junit.Assert.*;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 
 import org.junit.Test;
@@ -73,6 +75,34 @@ public class DOSHeaderTest extends AbstractGenericTest {
 		assertTrue(header.hasPeHeader());
 		// e_lfarlc is 0x40, but there is no NE signature at e_lfanew
 		assertFalse(header.hasNewExeHeader());
+	}
+
+	@Test
+	public void testHeaderWithNe() throws Exception {
+		// Replace the PE headers with a minimal NE header: no segments, resources or modules, 
+		// and every table offset pointing at zero bytes
+		byte[] bytes = Arrays.copyOf(PeTestImage.build(false), 0x200);
+		Arrays.fill(bytes, PeTestImage.E_LFANEW, bytes.length, (byte) 0);
+		ByteBuffer ne = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+		int base = PeTestImage.E_LFANEW;
+		ne.put(base, (byte) 'N').put(base + 1, (byte) 'E');
+		ne.putShort(base + 0x04, (short) 0x40); // ne_enttab
+		ne.putShort(base + 0x22, (short) 0x40); // ne_segtab
+		ne.putShort(base + 0x24, (short) 0x40); // ne_rsrctab
+		ne.putShort(base + 0x26, (short) 0x40); // ne_restab
+		ne.putShort(base + 0x28, (short) 0x40); // ne_modtab
+		ne.putShort(base + 0x2a, (short) 0x40); // ne_imptab
+		ne.putInt(base + 0x2c, base + 0x40); // ne_nrestab is a file offset
+
+		DOSHeader header = new DOSHeader(reader(bytes));
+		assertTrue(header.isDosSignature());
+		assertEquals(0x40, header.e_lfarlc());
+		assertTrue(header.hasNewExeHeader());
+		assertFalse(header.hasPeHeader());
+
+		// Without e_lfarlc == 0x40 the NE header is not looked for
+		bytes[0x18] = 0x1c;
+		assertFalse(new DOSHeader(reader(bytes)).hasNewExeHeader());
 	}
 
 	@Test
