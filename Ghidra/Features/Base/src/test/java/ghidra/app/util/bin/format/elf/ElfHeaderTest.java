@@ -35,6 +35,8 @@ import ghidra.app.util.bin.ByteArrayProvider;
 public class ElfHeaderTest extends AbstractGenericTest {
 
 	private static final int TEXT_SIZE = 16;
+	/** Physical and virtual segment addresses differ so that swapped fields are detected */
+	private static final long PADDR_DELTA = 0x10000;
 
 	/** The 64-bit address does not fit in 32 bits, so truncated reads are detected */
 	private static long textAddr(boolean is64) {
@@ -150,8 +152,8 @@ public class ElfHeaderTest extends AbstractGenericTest {
 			buf.putInt(5);
 		}
 		putWord(buf, is64, layout.textOff);
-		putWord(buf, is64, textAddr(is64));
-		putWord(buf, is64, textAddr(is64));
+		putWord(buf, is64, textAddr(is64)); // p_vaddr
+		putWord(buf, is64, textAddr(is64) + PADDR_DELTA); // p_paddr
 		putWord(buf, is64, TEXT_SIZE);
 		putWord(buf, is64, TEXT_SIZE + 0x10);
 		if (!is64) {
@@ -228,7 +230,7 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		assertEquals(ElfProgramHeaderConstants.PT_LOAD, load.getType());
 		assertEquals(layout.textOff, load.getOffset());
 		assertEquals(textAddr(is64), load.getVirtualAddress());
-		assertEquals(textAddr(is64), load.getPhysicalAddress());
+		assertEquals(textAddr(is64) + PADDR_DELTA, load.getPhysicalAddress());
 		assertEquals(TEXT_SIZE, load.getFileSize());
 		assertEquals(TEXT_SIZE + 0x10, load.getMemorySize());
 		assertEquals(0x1000, load.getAlign());
