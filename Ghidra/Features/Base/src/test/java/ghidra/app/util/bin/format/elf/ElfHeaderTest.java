@@ -34,9 +34,16 @@ import ghidra.app.util.bin.ByteArrayProvider;
  */
 public class ElfHeaderTest extends AbstractGenericTest {
 
-	private static final long TEXT_ADDR = 0x401000L;
 	private static final int TEXT_SIZE = 16;
-	private static final long ENTRY = TEXT_ADDR + 4;
+
+	/** The 64-bit address does not fit in 32 bits, so truncated reads are detected */
+	private static long textAddr(boolean is64) {
+		return is64 ? 0x1234_5678_0040_1000L : 0x401000L;
+	}
+
+	private static long entry(boolean is64) {
+		return textAddr(is64) + 4;
+	}
 
 	private static final String SHSTRTAB = "\0.text\0.symtab\0.strtab\0.shstrtab\0";
 	private static final String STRTAB = "\0main\0helper\0";
@@ -126,7 +133,7 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		buf.putShort(ElfConstants.ET_EXEC);
 		buf.putShort(is64 ? ElfConstants.EM_X86_64 : ElfConstants.EM_386);
 		buf.putInt(1); // e_version
-		putWord(buf, is64, ENTRY);
+		putWord(buf, is64, entry(is64));
 		putWord(buf, is64, layout.phoff);
 		putWord(buf, is64, layout.shoff);
 		buf.putInt(0x1234); // e_flags
@@ -143,8 +150,8 @@ public class ElfHeaderTest extends AbstractGenericTest {
 			buf.putInt(5);
 		}
 		putWord(buf, is64, layout.textOff);
-		putWord(buf, is64, TEXT_ADDR);
-		putWord(buf, is64, TEXT_ADDR);
+		putWord(buf, is64, textAddr(is64));
+		putWord(buf, is64, textAddr(is64));
 		putWord(buf, is64, TEXT_SIZE);
 		putWord(buf, is64, TEXT_SIZE + 0x10);
 		if (!is64) {
@@ -157,8 +164,8 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		}
 
 		putSymbol(buf, is64, 0, 0, 0, 0, 0);
-		putSymbol(buf, is64, STRTAB.indexOf("helper"), TEXT_ADDR + 8, 8, 0x02, 1); // LOCAL FUNC
-		putSymbol(buf, is64, STRTAB.indexOf("main"), TEXT_ADDR, 8, 0x12, 1); // GLOBAL FUNC
+		putSymbol(buf, is64, STRTAB.indexOf("helper"), textAddr(is64) + 8, 8, 0x02, 1); // LOCAL FUNC
+		putSymbol(buf, is64, STRTAB.indexOf("main"), textAddr(is64), 8, 0x12, 1); // GLOBAL FUNC
 
 		buf.put(STRTAB.getBytes(StandardCharsets.US_ASCII));
 		buf.put(SHSTRTAB.getBytes(StandardCharsets.US_ASCII));
@@ -166,7 +173,7 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		putSection(buf, is64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 		putSection(buf, is64, SHSTRTAB.indexOf(".text"), ElfSectionHeaderConstants.SHT_PROGBITS,
 			ElfSectionHeaderConstants.SHF_ALLOC | ElfSectionHeaderConstants.SHF_EXECINSTR,
-			TEXT_ADDR, layout.textOff, TEXT_SIZE, 0, 0, 16, 0);
+			textAddr(is64), layout.textOff, TEXT_SIZE, 0, 0, 16, 0);
 		putSection(buf, is64, SHSTRTAB.indexOf(".symtab"), ElfSectionHeaderConstants.SHT_SYMTAB,
 			0, 0, layout.symtabOff, 3 * symsize, 3, 2, 8, symsize);
 		putSection(buf, is64, SHSTRTAB.indexOf(".strtab"), ElfSectionHeaderConstants.SHT_STRTAB,
@@ -202,7 +209,7 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		assertFalse(elf.isSharedObject());
 		assertEquals(is64 ? ElfConstants.EM_X86_64 : ElfConstants.EM_386, elf.e_machine());
 		assertEquals(1, elf.e_version());
-		assertEquals(ENTRY, elf.e_entry());
+		assertEquals(entry(is64), elf.e_entry());
 		assertEquals(layout.phoff, elf.e_phoff());
 		assertEquals(layout.shoff, elf.e_shoff());
 		assertEquals(0x1234, elf.e_flags());
@@ -212,7 +219,7 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		assertEquals(1, elf.getProgramHeaderCount());
 		assertEquals(5, elf.getSectionHeaderCount());
 		assertEquals(4, elf.e_shstrndx());
-		assertEquals(TEXT_ADDR, elf.getImageBase());
+		assertEquals(textAddr(is64), elf.getImageBase());
 
 		// Program headers
 		ElfProgramHeader[] programHeaders = elf.getProgramHeaders();
@@ -220,17 +227,17 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		ElfProgramHeader load = programHeaders[0];
 		assertEquals(ElfProgramHeaderConstants.PT_LOAD, load.getType());
 		assertEquals(layout.textOff, load.getOffset());
-		assertEquals(TEXT_ADDR, load.getVirtualAddress());
-		assertEquals(TEXT_ADDR, load.getPhysicalAddress());
+		assertEquals(textAddr(is64), load.getVirtualAddress());
+		assertEquals(textAddr(is64), load.getPhysicalAddress());
 		assertEquals(TEXT_SIZE, load.getFileSize());
 		assertEquals(TEXT_SIZE + 0x10, load.getMemorySize());
 		assertEquals(0x1000, load.getAlign());
 		assertTrue(load.isRead());
 		assertFalse(load.isWrite());
 		assertTrue(load.isExecute());
-		assertSame(load, elf.getProgramHeaderAt(TEXT_ADDR));
-		assertSame(load, elf.getProgramLoadHeaderContaining(TEXT_ADDR + TEXT_SIZE + 0xf));
-		assertNull(elf.getProgramLoadHeaderContaining(TEXT_ADDR + TEXT_SIZE + 0x10));
+		assertSame(load, elf.getProgramHeaderAt(textAddr(is64)));
+		assertSame(load, elf.getProgramLoadHeaderContaining(textAddr(is64) + TEXT_SIZE + 0xf));
+		assertNull(elf.getProgramLoadHeaderContaining(textAddr(is64) + TEXT_SIZE + 0x10));
 		assertSame(load, elf.getProgramLoadHeaderContainingFileOffset(layout.textOff + 1));
 		assertNull(elf.getProgramLoadHeaderContainingFileOffset(layout.textOff + TEXT_SIZE));
 		assertEquals(1, elf.getProgramHeaders(ElfProgramHeaderConstants.PT_LOAD).length);
@@ -250,7 +257,7 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		assertNull(elf.getSection(".data"));
 		assertEquals(1, elf.getSectionIndex(text));
 		assertEquals(ElfSectionHeaderConstants.SHT_PROGBITS, text.getType());
-		assertEquals(TEXT_ADDR, text.getAddress());
+		assertEquals(textAddr(is64), text.getAddress());
 		assertEquals(layout.textOff, text.getOffset());
 		assertEquals(TEXT_SIZE, text.getSize());
 		assertEquals(16, text.getAddressAlignment());
@@ -260,9 +267,9 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		assertFalse(text.isCompressed());
 		assertTrue(elf.isSectionLoaded(text));
 		assertFalse(elf.isSectionLoaded(sections[2]));
-		assertSame(text, elf.getSectionAt(TEXT_ADDR));
-		assertSame(text, elf.getSectionLoadHeaderContaining(TEXT_ADDR + TEXT_SIZE - 1));
-		assertNull(elf.getSectionLoadHeaderContaining(TEXT_ADDR + TEXT_SIZE));
+		assertSame(text, elf.getSectionAt(textAddr(is64)));
+		assertSame(text, elf.getSectionLoadHeaderContaining(textAddr(is64) + TEXT_SIZE - 1));
+		assertNull(elf.getSectionLoadHeaderContaining(textAddr(is64) + TEXT_SIZE));
 		assertEquals(2, elf.getSections(ElfSectionHeaderConstants.SHT_STRTAB).length);
 
 		ByteArrayOutputStream textBytes = new ByteArrayOutputStream();
@@ -293,7 +300,7 @@ public class ElfHeaderTest extends AbstractGenericTest {
 
 		ElfSymbol helper = symtab.getSymbol(1);
 		assertEquals("helper", helper.getNameAsString());
-		assertEquals(TEXT_ADDR + 8, helper.getValue());
+		assertEquals(textAddr(is64) + 8, helper.getValue());
 		assertEquals(8, helper.getSize());
 		assertEquals(1, helper.getSectionHeaderIndex());
 		assertTrue(helper.isFunction());
@@ -302,11 +309,11 @@ public class ElfHeaderTest extends AbstractGenericTest {
 
 		ElfSymbol main = symtab.getSymbol(2);
 		assertEquals("main", main.getNameAsString());
-		assertEquals(TEXT_ADDR, main.getValue());
+		assertEquals(textAddr(is64), main.getValue());
 		assertTrue(main.isFunction());
 		assertTrue(main.isGlobal());
 		assertFalse(main.isExternal());
-		assertSame(main, symtab.getSymbolAt(TEXT_ADDR));
+		assertSame(main, symtab.getSymbolAt(textAddr(is64)));
 		assertEquals(2, symtab.getSymbolIndex(main));
 		assertArrayEquals(new ElfSymbol[] { main }, symtab.getGlobalSymbols());
 
@@ -362,7 +369,7 @@ public class ElfHeaderTest extends AbstractGenericTest {
 		bytes[ElfConstants.EI_DATA] = 7;
 		List<String> errors = new ArrayList<>();
 		ElfHeader elf = new ElfHeader(new ByteArrayProvider(bytes), errors::add);
-		assertEquals(ENTRY, elf.e_entry());
+		assertEquals(entry(true), elf.e_entry());
 		assertEquals(1, errors.size());
 		assertTrue(errors.get(0).contains("EI_DATA"));
 	}
