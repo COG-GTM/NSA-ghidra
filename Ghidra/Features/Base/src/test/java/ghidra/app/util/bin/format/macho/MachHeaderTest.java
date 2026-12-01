@@ -38,6 +38,7 @@ public class MachHeaderTest extends AbstractGenericTest {
 	private static final int HEADER_SIZE_64 = 0x20;
 	private static final int SEGMENT_SIZE_64 = 0x48;
 	private static final int SECTION_SIZE_64 = 0x50;
+	private static final int UUID_SIZE = 0x18;
 	private static final int TEXT_OFFSET = 0x200;
 	private static final int TEXT_SIZE = 0x10;
 	private static final long TEXT_ADDR = 0x100000200L;
@@ -50,8 +51,8 @@ public class MachHeaderTest extends AbstractGenericTest {
 	}
 
 	/**
-	 * Builds a little-endian x86-64 executable with a __PAGEZERO segment and a __TEXT segment
-	 * that contains a single __text section.
+	 * Builds a little-endian x86-64 executable with a __PAGEZERO segment, a UUID command and a 
+	 * __TEXT segment that contains a single __text section.
 	 */
 	private static byte[] buildMacho64() {
 		int textSegmentSize = SEGMENT_SIZE_64 + SECTION_SIZE_64;
@@ -62,8 +63,8 @@ public class MachHeaderTest extends AbstractGenericTest {
 		buf.putInt(CpuTypes.CPU_TYPE_X86_64);
 		buf.putInt(3); // cpusubtype
 		buf.putInt(MachHeaderFileTypes.MH_EXECUTE);
-		buf.putInt(2); // ncmds
-		buf.putInt(SEGMENT_SIZE_64 + textSegmentSize);
+		buf.putInt(3); // ncmds
+		buf.putInt(SEGMENT_SIZE_64 + UUID_SIZE + textSegmentSize);
 		buf.putInt(0x85); // flags
 		buf.putInt(0); // reserved
 
@@ -78,6 +79,13 @@ public class MachHeaderTest extends AbstractGenericTest {
 		buf.putInt(0); // initprot
 		buf.putInt(0); // nsects
 		buf.putInt(0); // flags
+
+		// A non-segment command between the segments
+		buf.putInt(LoadCommandTypes.LC_UUID);
+		buf.putInt(UUID_SIZE);
+		for (int i = 0; i < 16; i++) {
+			buf.put((byte) (0xa0 + i));
+		}
 
 		buf.putInt(LoadCommandTypes.LC_SEGMENT_64);
 		buf.putInt(textSegmentSize);
@@ -138,8 +146,9 @@ public class MachHeaderTest extends AbstractGenericTest {
 		assertEquals(CpuTypes.CPU_TYPE_X86_64, header.getCpuType());
 		assertEquals(3, header.getCpuSubType());
 		assertEquals(MachHeaderFileTypes.MH_EXECUTE, header.getFileType());
-		assertEquals(2, header.getNumberOfCommands());
-		assertEquals(2 * SEGMENT_SIZE_64 + SECTION_SIZE_64, header.getSizeOfCommands());
+		assertEquals(3, header.getNumberOfCommands());
+		assertEquals(2 * SEGMENT_SIZE_64 + SECTION_SIZE_64 + UUID_SIZE,
+			header.getSizeOfCommands());
 		assertEquals(0x85, header.getFlags());
 		assertEquals(0, header.getReserved());
 		assertEquals(HEADER_SIZE_64, header.getSize());
@@ -156,7 +165,12 @@ public class MachHeaderTest extends AbstractGenericTest {
 		MachHeader header = new MachHeader(new ByteArrayProvider(buildMacho64())).parse();
 		assertSame(header, header.parse());
 
-		assertEquals(2, header.getLoadCommands().size());
+		assertEquals(3, header.getLoadCommands().size());
+		assertEquals(1, header.getLoadCommands(UuidCommand.class).size());
+		UuidCommand uuid = header.getFirstLoadCommand(UuidCommand.class);
+		assertEquals(16, uuid.getUUID().length);
+		assertEquals((byte) 0xa0, uuid.getUUID()[0]);
+		assertEquals((byte) 0xaf, uuid.getUUID()[15]);
 		List<SegmentCommand> segments = header.getAllSegments();
 		assertEquals(2, segments.size());
 		assertEquals(segments, header.getLoadCommands(SegmentCommand.class));
@@ -234,6 +248,7 @@ public class MachHeaderTest extends AbstractGenericTest {
 	public void testParseAndCheck() throws Exception {
 		MachHeader header = new MachHeader(new ByteArrayProvider(buildMacho64()));
 		assertTrue(header.parseAndCheck(LoadCommandTypes.LC_SEGMENT_64));
+		assertTrue(header.parseAndCheck(LoadCommandTypes.LC_UUID)); // not the first command
 		assertFalse(header.parseAndCheck(LoadCommandTypes.LC_SYMTAB));
 	}
 
