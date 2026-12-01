@@ -18,6 +18,7 @@ package ghidra.app.util.bin.format.macho;
 import static org.junit.Assert.*;
 
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -248,6 +249,14 @@ public class MachHeaderTest extends AbstractGenericTest {
 		assertEquals(start, header.getStartIndexInProvider());
 		assertEquals(2, header.getAllSegments().size());
 		assertEquals("__TEXT", header.getAllSegments().get(1).getSegmentName());
+
+		// Section offsets are relative to the start of the header
+		Section section = header.getAllSections().get(0);
+		assertEquals(TEXT_OFFSET, section.getOffset());
+		try (InputStream stream = section.getDataStream(header)) {
+			assertEquals((byte) 0xc0, (byte) stream.read());
+			assertEquals((byte) 0xc1, (byte) stream.read());
+		}
 
 		// Absolute indexing keeps the start index at 0, but still reads the header at the offset
 		header = new MachHeader(new ByteArrayProvider(bytes), start, false);
