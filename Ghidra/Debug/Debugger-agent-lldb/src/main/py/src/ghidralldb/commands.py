@@ -327,6 +327,8 @@ def ghidra_trace_listen(debugger: lldb.SBDebugger, command: str,
             host, port = '127.0.0.1', parts[0]
         elif len(parts) == 2:
             host, port = parts
+            if not host:
+                host = '127.0.0.1'
         else:
             raise RuntimeError("ADDRESS must be PORT or HOST:PORT")
     else:
