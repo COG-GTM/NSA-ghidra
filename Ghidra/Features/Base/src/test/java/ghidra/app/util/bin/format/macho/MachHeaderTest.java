@@ -165,7 +165,12 @@ public class MachHeaderTest extends AbstractGenericTest {
 		MachHeader header = new MachHeader(new ByteArrayProvider(buildMacho64())).parse();
 		assertSame(header, header.parse());
 
-		assertEquals(3, header.getLoadCommands().size());
+		// Segments are parsed before all other commands, regardless of file order
+		List<LoadCommand> commands = header.getLoadCommands();
+		assertEquals(3, commands.size());
+		assertEquals(LoadCommandTypes.LC_SEGMENT_64, commands.get(0).getCommandType());
+		assertEquals(LoadCommandTypes.LC_SEGMENT_64, commands.get(1).getCommandType());
+		assertEquals(LoadCommandTypes.LC_UUID, commands.get(2).getCommandType());
 		assertEquals(1, header.getLoadCommands(UuidCommand.class).size());
 		UuidCommand uuid = header.getFirstLoadCommand(UuidCommand.class);
 		assertEquals(16, uuid.getUUID().length);
