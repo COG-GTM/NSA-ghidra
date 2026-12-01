@@ -16,6 +16,7 @@
 from concurrent.futures import Future
 from contextlib import contextmanager
 import functools
+import ipaddress
 import inspect
 import optparse
 import os.path
@@ -304,23 +305,30 @@ def ghidra_trace_listen(debugger: lldb.SBDebugger, command: str,
 
     Takes an optional address for the host and port on which to listen. Either
     the form 'host:port' or just 'port'. If omitted, it will bind to an
-    ephemeral port on all interfaces. If only the port is given, it will bind to
-    that port on all interfaces. This command will block until the connection is
-    established.
+    ephemeral port on the loopback interface. If only the port is given, it will
+    bind to that port on the loopback interface. This command will block until
+    the connection is established.
+
+    The connection is not authenticated, and the peer can execute arbitrary
+    commands in this debugger. To accept a connection from another machine, a
+    host must be given explicitly, e.g., '0.0.0.0:port'. Only do so on a
+    trusted network.
     """
 
     args = shlex.split(command)
     host: str
     port: Union[str, int]
     if len(args) == 0:
-        host, port = '0.0.0.0', 0
+        host, port = '127.0.0.1', 0
     elif len(args) == 1:
         address = args[0]
         parts = address.split(':')
         if len(parts) == 1:
-            host, port = '0.0.0.0', parts[0]
+            host, port = '127.0.0.1', parts[0]
         elif len(parts) == 2:
             host, port = parts
+            if not host:
+                host = '127.0.0.1'
         else:
             raise RuntimeError("ADDRESS must be PORT or HOST:PORT")
     else:
@@ -331,6 +339,10 @@ def ghidra_trace_listen(debugger: lldb.SBDebugger, command: str,
         s = socket.socket()
         s.bind((host, int(port)))
         host, port = s.getsockname()
+        if not ipaddress.ip_address(host).is_loopback:
+            print(f"WARNING: Listening on non-loopback address {host}. The "
+                  "connection is not authenticated. Any peer that can reach "
+                  "this port can execute commands in this debugger.")
         s.listen(1)
         print(f"Listening at {host}:{port}...")
         c, (chost, cport) = s.accept()
