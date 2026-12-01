@@ -18,7 +18,7 @@ package ghidra.app.util.bin.format.pe;
 import static ghidra.app.util.bin.format.pe.PeTestImage.*;
 import static org.junit.Assert.*;
 
-import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.Arrays;
 
 import org.junit.Test;
@@ -110,16 +110,23 @@ public class PortableExecutableTest extends AbstractGenericTest {
 		assertSame(data, fileHeader.getSectionHeaderContaining(DATA_RVA + DATA_VIRTUAL_SIZE - 1));
 		assertNull(fileHeader.getSectionHeaderContaining(0x500));
 
-		// The data stream starts at the section's raw data and runs to the end of the file
-		ByteArrayOutputStream textBytes = new ByteArrayOutputStream();
-		text.getDataStream().transferTo(textBytes);
-		assertEquals(FILE_LENGTH - TEXT_RAW_PTR, textBytes.size());
-		assertEquals((byte) TEXT_RAW_PTR, textBytes.toByteArray()[0]);
+		try (InputStream textStream = text.getDataStream();
+				InputStream dataStream = data.getDataStream()) {
+			assertEquals(rawByte(TEXT_RAW_PTR), (byte) textStream.read());
+			assertEquals(rawByte(TEXT_RAW_PTR + 1), (byte) textStream.read());
+			assertEquals(rawByte(DATA_RAW_PTR), (byte) dataStream.read());
+		}
 
 		ByteProvider textProvider = text.getDataByteProvider();
 		assertEquals(RAW_SIZE, textProvider.length());
-		assertEquals((byte) TEXT_RAW_PTR, textProvider.readByte(0));
-		assertEquals((byte) (TEXT_RAW_PTR + RAW_SIZE - 1), textProvider.readByte(RAW_SIZE - 1));
+		assertEquals(rawByte(TEXT_RAW_PTR), textProvider.readByte(0));
+		assertEquals(rawByte(TEXT_RAW_PTR + RAW_SIZE - 1), textProvider.readByte(RAW_SIZE - 1));
+
+		ByteProvider dataProvider = data.getDataByteProvider();
+		assertEquals(RAW_SIZE, dataProvider.length());
+		assertEquals(rawByte(DATA_RAW_PTR), dataProvider.readByte(0));
+		assertEquals(rawByte(DATA_RAW_PTR + RAW_SIZE - 1), dataProvider.readByte(RAW_SIZE - 1));
+		assertNotEquals(textProvider.readByte(0), dataProvider.readByte(0));
 	}
 
 	@Test
@@ -203,12 +210,18 @@ public class PortableExecutableTest extends AbstractGenericTest {
 
 	@Test
 	public void testSectionStartingPastEndOfFile() throws Exception {
-		byte[] bytes = Arrays.copyOf(PeTestImage.build(false), DATA_RAW_PTR);
-		NTHeader nt = parse(bytes, SectionLayout.FILE).getNTHeader();
+		// File ends exactly where .data starts, and then well before it
+		for (int length : new int[] { DATA_RAW_PTR, DATA_RAW_PTR - 0x80 }) {
+			byte[] bytes = Arrays.copyOf(PeTestImage.build(false), length);
+			NTHeader nt = parse(bytes, SectionLayout.FILE).getNTHeader();
 
-		SectionHeader data = nt.getFileHeader().getSectionHeader(".data");
-		assertEquals(0, data.getSizeOfRawData());
-		assertEquals(-1, nt.rvaToPointer((long) DATA_RVA));
+			SectionHeader data = nt.getFileHeader().getSectionHeader(".data");
+			assertEquals(DATA_RAW_PTR, data.getPointerToRawData());
+			assertEquals(0, data.getSizeOfRawData());
+			assertEquals(-1, nt.rvaToPointer((long) DATA_RVA));
+			assertEquals(length - TEXT_RAW_PTR,
+				nt.getFileHeader().getSectionHeader(".text").getSizeOfRawData());
+		}
 	}
 
 	@Test

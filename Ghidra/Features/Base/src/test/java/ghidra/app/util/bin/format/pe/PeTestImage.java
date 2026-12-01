@@ -162,8 +162,18 @@ public class PeTestImage {
 
 		byte[] bytes = buf.array();
 		for (int i = TEXT_RAW_PTR; i < FILE_LENGTH; i++) {
-			bytes[i] = (byte) i;
+			bytes[i] = rawByte(i);
 		}
 		return bytes;
+	}
+
+	/**
+	 * Returns the byte stored at the given file offset of a section's raw data. The value 
+	 * depends on the whole offset so that the two sections have different contents.
+	 * @param fileOffset file offset within the raw data of a section
+	 * @return the byte stored there
+	 */
+	public static byte rawByte(int fileOffset) {
+		return (byte) (fileOffset ^ (fileOffset >> 8));
 	}
 }
