@@ -217,6 +217,7 @@ public class CoffFileHeaderTest extends AbstractGenericTest {
 
 		text.move(0x100);
 		assertEquals(0x1100, text.getPhysicalAddress());
+		assertEquals(0x1000, text.getVirtualAddress()); // only the physical address moves
 	}
 
 	@Test
