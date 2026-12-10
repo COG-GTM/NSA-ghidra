@@ -200,6 +200,7 @@ def ghidra_trace_listen(address: str = '127.0.0.1:0') -> None:
         host, port = '127.0.0.1', parts[0]
     elif len(parts) == 2:
         host, port = parts
+        host = host or '127.0.0.1'
     else:
         raise RuntimeError("address must be 'port' or 'host:port'")
 
