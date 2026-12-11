@@ -17,21 +17,51 @@ package ghidra.app.plugin.core.debug.service.tracermi;
 
 import java.io.IOException;
 import java.net.*;
+import java.security.SecureRandom;
+import java.util.HexFormat;
+
+import org.apache.commons.lang3.StringUtils;
 
 import ghidra.debug.api.tracermi.TraceRmiAcceptor;
+import ghidra.debug.api.tracermi.TraceRmiError;
 import ghidra.debug.api.tracermi.TraceRmiServiceListener.ConnectMode;
 import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
 
 public abstract class AbstractTraceRmiListener {
+	/**
+	 * How long an accepted client has to complete negotiation before it is dropped
+	 */
+	protected static final int NEGOTIATE_TIMEOUT_MILLIS = 10_000;
+
 	protected final TraceRmiPlugin plugin;
 	protected final SocketAddress address;
+
+	/**
+	 * The secret a client must present during negotiation. It is unique to this listener.
+	 */
+	private final String token = generateToken();
 
 	protected ServerSocket socket;
 
 	public AbstractTraceRmiListener(TraceRmiPlugin plugin, SocketAddress address) {
 		this.plugin = plugin;
 		this.address = address;
+	}
+
+	private static String generateToken() {
+		byte[] bytes = new byte[32];
+		new SecureRandom().nextBytes(bytes);
+		return HexFormat.of().formatHex(bytes);
+	}
+
+	/**
+	 * Get the token a client must present to this listener during negotiation
+	 * 
+	 * @return the token
+	 */
+	public String getToken() {
+		return token;
 	}
 
 	protected abstract void bind() throws IOException;
@@ -54,6 +84,10 @@ public abstract class AbstractTraceRmiListener {
 	 * Accept a connection and handle its requests.
 	 * 
 	 * <p>
+	 * A connection whose negotiation fails, e.g., because it did not present this listener's
+	 * token, is closed, and this continues waiting for another.
+	 * 
+	 * <p>
 	 * This launches a new thread to handle the requests. The thread remains alive until the socket
 	 * is closed by either side.
 	 * 
@@ -63,11 +97,26 @@ public abstract class AbstractTraceRmiListener {
 	 */
 	@SuppressWarnings("resource")
 	protected TraceRmiHandler doAccept(TraceRmiAcceptor acceptor) throws IOException {
-		Socket client = socket.accept();
-		TraceRmiHandler handler = new TraceRmiHandler(plugin, client);
-		handler.start();
-		plugin.listeners.invoke().connected(handler, getConnectMode(), acceptor);
-		return handler;
+		while (true) {
+			Socket client = socket.accept();
+			SocketAddress remote = client.getRemoteSocketAddress();
+			TraceRmiHandler handler;
+			try {
+				client.setSoTimeout(NEGOTIATE_TIMEOUT_MILLIS);
+				handler = new TraceRmiHandler(plugin, client, token);
+				client.setSoTimeout(0);
+			}
+			catch (RuntimeException | IOException e) {
+				// Whatever an unauthenticated peer provokes must not stop the listener
+				// The message may quote the peer's request, so bound what reaches the log
+				Msg.warn(this, "Rejected Trace RMI connection from " + remote + ": " +
+					StringUtils.abbreviate(e.getMessage(), 200));
+				continue;
+			}
+			handler.start();
+			plugin.listeners.invoke().connected(handler, getConnectMode(), acceptor);
+			return handler;
+		}
 	}
 
 	public void close() {

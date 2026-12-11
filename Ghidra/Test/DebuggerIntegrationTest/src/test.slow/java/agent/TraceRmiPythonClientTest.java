@@ -55,6 +55,9 @@ import ghidra.util.Msg;
 import ghidra.util.SystemUtilities;
 
 public class TraceRmiPythonClientTest extends AbstractGhidraHeadedDebuggerTest {
+	/** The token of the most recent acceptor, passed to the back end's environment */
+	protected String rmiToken;
+
 	public static final String PREAMBLE =
 		"""
 				import socket
@@ -180,6 +183,9 @@ public class TraceRmiPythonClientTest extends AbstractGhidraHeadedDebuggerTest {
 	protected ExecInPy execInPy(String script) throws IOException {
 		Map<String, String> env = new HashMap<>(System.getenv());
 		setPythonPath(env);
+		if (rmiToken != null) {
+			env.put("GHIDRA_TRACE_RMI_TOKEN", rmiToken);
+		}
 		Pty pty = PtyFactory.local().openpty();
 
 		PtySession session =
@@ -263,6 +269,7 @@ public class TraceRmiPythonClientTest extends AbstractGhidraHeadedDebuggerTest {
 	protected PyAndConnection startAndConnectPy(Function<String, String> scriptSupplier)
 			throws Exception {
 		TraceRmiAcceptor acceptor = traceRmi.acceptOne(null);
+		rmiToken = acceptor.getToken();
 		ExecInPy exec =
 			execInPy(scriptSupplier.apply(sockToStringForPython(acceptor.getAddress())));
 		acceptor.setTimeout(CONNECT_TIMEOUT_MS);

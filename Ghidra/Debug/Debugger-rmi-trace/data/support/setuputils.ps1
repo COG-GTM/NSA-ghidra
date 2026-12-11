@@ -73,12 +73,14 @@ function Compute-Ssh-Args {
 	$sshargs = @("`"$Env:OPT_SSH_PATH`"")
 	$sshargs+=("-t")
 	if ($forward) {
+		# Without the forward, the remote port belongs to someone else, who would get the token
+		$sshargs+=("-o", "ExitOnForwardFailure=yes")
 		$sshargs+=("-R$Env:OPT_REMOTE_PORT`:$Env:GHIDRA_TRACE_RMI_ADDR")
 	}
 	if ("$Env:OPT_EXTRA_SSH_ARGS" -ne "") {
 		$sshargs+=("$Env:OPT_EXTRA_SSH_ARGS")
 	}
-	$sshargs+=("$Env:OPT_HOST", "TERM='$Env:TERM' $cmdline")
+	$sshargs+=("$Env:OPT_HOST", "TERM='$Env:TERM' GHIDRA_TRACE_RMI_TOKEN='$Env:GHIDRA_TRACE_RMI_TOKEN' $cmdline")
 
 	return $sshargs
 }

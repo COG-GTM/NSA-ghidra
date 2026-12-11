@@ -88,10 +88,10 @@ public class JavaTraceRmiLaunchOffer extends AbstractScriptTraceRmiLaunchOffer {
 	@Override
 	protected TraceRmiBackEnd launchBackEnd(TaskMonitor monitor,
 			Map<String, TerminalSession> sessions, Map<String, ValStr<?>> args,
-			SocketAddress address) throws Exception {
+			SocketAddress address, String token) throws Exception {
 		List<String> commandLine = new ArrayList<>();
 		Map<String, String> env = new HashMap<>(System.getenv());
-		prepareSubprocess(commandLine, env, args, address);
+		prepareSubprocess(commandLine, env, args, address, token);
 
 		for (Map.Entry<String, TtyCondition> ent : attrs.extraTtys().entrySet()) {
 			if (!ent.getValue().isActive(args)) {

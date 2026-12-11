@@ -96,7 +96,7 @@ public class TraceRmiConnectionManagerProviderTest extends AbstractGhidraHeadedD
 				helper.entry("port", sockaddr.getPort())));
 			try (SocketChannel channel = server.accept()) {
 				TestTraceRmiClient client = new TestTraceRmiClient(channel);
-				client.sendNegotiate("Test client");
+				client.sendNegotiate("Test client", null);
 				client.recvNegotiate();
 				waitForPass(() -> Unique.assertOne(traceRmiService.getAllConnections()));
 			}
@@ -247,7 +247,7 @@ public class TraceRmiConnectionManagerProviderTest extends AbstractGhidraHeadedD
 			try {
 				channel = SocketChannel.open(acceptor.getAddress());
 				TestTraceRmiClient client = new TestTraceRmiClient(channel);
-				client.sendNegotiate(description);
+				client.sendNegotiate(description, acceptor.getToken());
 				connection = acceptor.accept();
 				client.recvNegotiate();
 				return new Cx(channel, client, connection);
@@ -268,7 +268,7 @@ public class TraceRmiConnectionManagerProviderTest extends AbstractGhidraHeadedD
 			try {
 				channel = SocketChannel.open(service.getServerAddress());
 				TestTraceRmiClient client = new TestTraceRmiClient(channel);
-				client.sendNegotiate(description);
+				client.sendNegotiate(description, service.getServerToken());
 				client.recvNegotiate();
 				return new Cx(channel, client,
 					waitForPass(() -> Unique.assertOne(service.getAllConnections())));
@@ -297,7 +297,7 @@ public class TraceRmiConnectionManagerProviderTest extends AbstractGhidraHeadedD
 				});
 				channel = server.accept();
 				TestTraceRmiClient client = new TestTraceRmiClient(channel);
-				client.sendNegotiate(description);
+				client.sendNegotiate(description, null);
 				client.recvNegotiate();
 				return new Cx(channel, client, future.get(1, TimeUnit.SECONDS));
 			}

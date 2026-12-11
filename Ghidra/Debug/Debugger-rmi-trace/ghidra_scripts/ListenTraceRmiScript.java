@@ -38,6 +38,7 @@ public class ListenTraceRmiScript extends GhidraScript {
 
 		TraceRmiAcceptor acceptor = service.acceptOne(null);
 		println("Listening at " + acceptor.getAddress());
+		println("The back end must set GHIDRA_TRACE_RMI_TOKEN=" + acceptor.getToken());
 		TraceRmiConnection connection = acceptor.accept();
 		println("Connection from " + connection.getRemoteAddress());
 

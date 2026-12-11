@@ -40,6 +40,7 @@ import ghidra.util.Msg;
 import ghidra.util.Swing;
 
 public class RmiClient {
+	public static final String ENV_TOKEN = "GHIDRA_TRACE_RMI_TOKEN";
 
 	static class RequestResult extends CompletableFuture<Object> {
 		public final RootMessage request;
@@ -588,10 +589,26 @@ public class RmiClient {
 				.build());
 	}
 
+	/**
+	 * Negotiate using the token in the {@code GHIDRA_TRACE_RMI_TOKEN} environment variable, if set
+	 * 
+	 * @param desc a description of this client
+	 */
 	public void negotiate(String desc) {
+		negotiate(desc, System.getenv(ENV_TOKEN));
+	}
+
+	/**
+	 * Negotiate, presenting the given token
+	 * 
+	 * @param desc a description of this client
+	 * @param token the token issued by the front end for the socket, or null for none
+	 */
+	public void negotiate(String desc, String token) {
 		RequestNegotiate.Builder builder = RequestNegotiate.newBuilder()
 				.setVersion(TraceRmiHandler.VERSION)
-				.setDescription(desc);
+				.setDescription(desc)
+				.setToken(token == null ? "" : token);
 		int i = 0;
 		for (RmiRemoteMethod m : methodRegistry.getMap().values()) {
 			Method method = buildMethod(m);

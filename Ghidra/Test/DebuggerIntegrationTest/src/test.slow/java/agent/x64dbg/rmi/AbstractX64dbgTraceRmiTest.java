@@ -51,6 +51,9 @@ import ghidra.trace.model.target.TraceObjectValue;
 import ghidra.util.*;
 
 public abstract class AbstractX64dbgTraceRmiTest extends AbstractGhidraHeadedDebuggerTest {
+	/** The token of the most recent acceptor, passed to the back end's environment */
+	protected String rmiToken;
+
 	/**
 	 * Some features have to be disabled to avoid permissions issues in the test container. Namely,
 	 * don't try to disable ASLR.
@@ -241,6 +244,9 @@ public abstract class AbstractX64dbgTraceRmiTest extends AbstractGhidraHeadedDeb
 	protected ExecInPython execInPython(String script) throws IOException {
 		ProcessBuilder pb = new ProcessBuilder(pythonPath.toString(), "-i");
 		setPythonPath(pb);
+		if (rmiToken != null) {
+			pb.environment().put("GHIDRA_TRACE_RMI_TOKEN", rmiToken);
+		}
 		setX64dbgPath(pb);
 
 		// If commands come from file, Python will quit after EOF.
@@ -362,6 +368,7 @@ public abstract class AbstractX64dbgTraceRmiTest extends AbstractGhidraHeadedDeb
 	protected PythonAndConnection startAndConnectPython(Function<String, String> scriptSupplier)
 			throws Exception {
 		TraceRmiAcceptor acceptor = traceRmi.acceptOne(null);
+		rmiToken = acceptor.getToken();
 		ExecInPython exec =
 			execInPython(scriptSupplier.apply(sockToStringForPython(acceptor.getAddress())));
 		acceptor.setTimeout(CONNECT_TIMEOUT_MS);

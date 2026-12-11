@@ -254,6 +254,7 @@ public class ScriptTraceRmiLaunchOfferTest extends AbstractGhidraHeadedDebuggerT
 	static class MockClient extends Thread implements AutoCloseable {
 		private static final DomObjId TRACE_ID = DomObjId.newBuilder().setId(0).build();
 		private final SocketAddress addr;
+		private final String token;
 		private final String name;
 
 		private Throwable exc;
@@ -262,8 +263,9 @@ public class ScriptTraceRmiLaunchOfferTest extends AbstractGhidraHeadedDebuggerT
 		OutputStream out;
 		InputStream in;
 
-		public MockClient(SocketAddress addr, String name) {
+		public MockClient(SocketAddress addr, String token, String name) {
 			setDaemon(true);
+			this.token = token;
 			this.addr = addr;
 			this.name = name;
 		}
@@ -285,6 +287,7 @@ public class ScriptTraceRmiLaunchOfferTest extends AbstractGhidraHeadedDebuggerT
 			send(RootMessage.newBuilder()
 					.setRequestNegotiate(RequestNegotiate.newBuilder()
 							.setVersion(TraceRmiHandler.VERSION)
+							.setToken(token)
 							.setDescription("Mock Client"))
 					.build());
 			Msg.debug(this, "Sent negotation request");
@@ -362,7 +365,10 @@ public class ScriptTraceRmiLaunchOfferTest extends AbstractGhidraHeadedDebuggerT
 			String host = env.get(ScriptAttributesParser.ENV_GHIDRA_TRACE_RMI_HOST);
 			int port = Integer.parseInt(env.get(ScriptAttributesParser.ENV_GHIDRA_TRACE_RMI_PORT));
 			// The plugin is waiting for a connection. Have to satisfy it to move on.
-			client = new MockClient(new InetSocketAddress(host, port), name.getMethodName());
+			String token = env.get(ScriptAttributesParser.ENV_GHIDRA_TRACE_RMI_TOKEN);
+			assertNotNull("Launcher did not pass the Trace RMI token", token);
+			client =
+				new MockClient(new InetSocketAddress(host, port), token, name.getMethodName());
 			client.start();
 			return new PtyTerminalSession(new MockTerminal(), new MockPty(), new MockPtySession(),
 				client);

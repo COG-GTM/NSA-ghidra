@@ -183,6 +183,9 @@ The configuration and result here are similar to using Trace RMI over SSH, but w
 1. Set **Host/Address** to "10.0.0.1", so that we can connect to it over the network.
    **NOTE**: You may leave the port as "0" or pick a specific port, assuming you have permission to use it.
 1. Click **Listen**, and then take note of the acceptor's port number in the Connections window, e.g., "12345."
+1. Ghidra generates a secret token for the acceptor and prints it to the Debug Console, e.g., "The back end must set GHIDRA_TRACE_RMI_TOKEN=0123...cdef to connect."
+   On the remote system, export it before starting `gdb`, e.g., `export GHIDRA_TRACE_RMI_TOKEN=0123...cdef`.
+   Ghidra rejects any connection that does not present this token.
 1. Now, on the remote system, start `gdb` and type:
 
    ```gdb

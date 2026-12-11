@@ -69,7 +69,8 @@ public class TestTraceRmiLaunchOpinion implements TraceRmiLaunchOpinion {
 		@Override
 		protected TraceRmiBackEnd launchBackEnd(TaskMonitor monitor,
 				Map<String, TerminalSession> sessions,
-				Map<String, ValStr<?>> args, SocketAddress address) throws Exception {
+				Map<String, ValStr<?>> args, SocketAddress address, String token)
+				throws Exception {
 			return null;
 		}
 

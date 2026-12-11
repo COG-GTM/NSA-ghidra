@@ -92,13 +92,17 @@ compute-ssh-args() {
 	sshargs+=("$OPT_SSH_PATH")
 	sshargs+=(-t)
 	if [ "$forward" == "true" ]; then
+		# Without the forward, the remote port belongs to someone else, who would get the token
+		sshargs+=(-o ExitOnForwardFailure=yes)
 		sshargs+=("-R$OPT_REMOTE_PORT:$GHIDRA_TRACE_RMI_ADDR")
 	fi
 	if [ -n "$OPT_EXTRA_SSH_ARGS" ]; then
 		sshargs+=($OPT_EXTRA_SSH_ARGS)
 	fi
 	sshargs+=("$OPT_HOST")
-	sshargs+=("TERM='$TERM' $qargs")
+	local qtoken
+	printf -v qtoken '%q' "$GHIDRA_TRACE_RMI_TOKEN"
+	sshargs+=("TERM='$TERM' GHIDRA_TRACE_RMI_TOKEN=$qtoken $qargs")
 }
 
 check-result-and-prompt-mitigation() {

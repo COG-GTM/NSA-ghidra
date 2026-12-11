@@ -168,7 +168,7 @@ public class TraceRmiPerformanceTest extends AbstractGhidraHeadedDebuggerIntegra
 		private CompletableFuture<RootMessage> receive() {
 			return CompletableFuture.supplyAsync(() -> {
 				try {
-					return TraceRmiHandler.recvDelimited(in);
+					return TraceRmiHandler.recvDelimited(in, Integer.MAX_VALUE);
 				}
 				catch (IOException e) {
 					return ExceptionUtils.rethrow(e);
@@ -339,10 +339,11 @@ public class TraceRmiPerformanceTest extends AbstractGhidraHeadedDebuggerIntegra
 			return addPlugin(tool, TraceRmiPlugin.class);
 		}
 
-		private void startNegotiate(OutputStream out) throws IOException {
+		private void startNegotiate(OutputStream out, String token) throws IOException {
 			RootMessage msg = RootMessage.newBuilder()
 					.setRequestNegotiate(RequestNegotiate.newBuilder()
 							.setDescription("Test")
+							.setToken(token)
 							.setVersion(TraceRmiHandler.VERSION)
 							.addAllMethods(List.of()))
 					.build();
@@ -356,7 +357,7 @@ public class TraceRmiPerformanceTest extends AbstractGhidraHeadedDebuggerIntegra
 			Socket client = new Socket();
 
 			client.connect(acceptor.getAddress());
-			startNegotiate(client.getOutputStream());
+			startNegotiate(client.getOutputStream(), acceptor.getToken());
 			TraceRmiConnection connection = acceptor.accept();
 			RmiTraceHandle th = new RmiTraceHandle(connection, client);
 			th.finishNegotiate();
@@ -422,8 +423,9 @@ public class TraceRmiPerformanceTest extends AbstractGhidraHeadedDebuggerIntegra
 	}
 
 	static class NerfedTraceRmiHandler extends TraceRmiHandler {
-		public NerfedTraceRmiHandler(TraceRmiPlugin plugin, Socket socket) throws IOException {
-			super(plugin, socket);
+		public NerfedTraceRmiHandler(TraceRmiPlugin plugin, Socket socket, String token)
+				throws IOException {
+			super(plugin, socket, token);
 		}
 
 		@Override
@@ -451,7 +453,7 @@ public class TraceRmiPerformanceTest extends AbstractGhidraHeadedDebuggerIntegra
 		@Override
 		public NerfedTraceRmiHandler doAccept(TraceRmiAcceptor acceptor) throws IOException {
 			Socket client = socket.accept();
-			NerfedTraceRmiHandler handler = new NerfedTraceRmiHandler(plugin, client);
+			NerfedTraceRmiHandler handler = new NerfedTraceRmiHandler(plugin, client, getToken());
 			handler.start();
 			plugin.listeners.invoke().connected(handler, getConnectMode(), acceptor);
 			return handler;

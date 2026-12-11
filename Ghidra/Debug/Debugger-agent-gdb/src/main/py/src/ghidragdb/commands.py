@@ -263,7 +263,7 @@ def ghidra_trace_listen(address: Optional[str] = None, *, is_mi: bool,
         s.close()
         gdb.write(f"Connection from {chost}:{cport}\n")
         STATE.client = Client(
-            c, "gdb-" + util.GDB_VERSION.full, methods.REGISTRY)
+            c, "gdb-" + util.GDB_VERSION.full, methods.REGISTRY, token='')
     except ValueError:
         raise gdb.GdbError("port must be numeric")
 

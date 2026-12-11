@@ -20,6 +20,8 @@ import java.math.BigInteger;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -74,10 +76,17 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 	 * specifies up to the minor, not patch, release.
 	 */
 	public static final String VERSION = "12.0";
+	protected static final int MAX_NEGOTIATE_PACKET_LENGTH = 16 * 1024 * 1024;
 
 	protected static class VersionMismatchError extends TraceRmiError {
 		public VersionMismatchError(String remote) {
 			super("Mismatched versions: Front-end: %s, back-end: %s.".formatted(VERSION, remote));
+		}
+	}
+
+	protected static class AuthenticationError extends TraceRmiError {
+		public AuthenticationError() {
+			super("Authentication failed: missing or incorrect Trace RMI token.");
 		}
 	}
 
@@ -223,6 +232,7 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 	private final Socket socket;
 	private final InputStream in;
 	private final OutputStream out;
+	private final byte[] requiredToken;
 	private final CompletableFuture<String> negotiate = new CompletableFuture<>();
 	private final CompletableFuture<Void> closed = new CompletableFuture<>();
 	private final Set<TerminalSession> terminals = new LinkedHashSet<>();
@@ -252,6 +262,27 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 	 * @throws IOException if there is an issue with the I/O streams
 	 */
 	public TraceRmiHandler(TraceRmiPlugin plugin, Socket socket) throws IOException {
+		this(plugin, socket, null);
+	}
+
+	/**
+	 * Create a handler that authenticates its peer
+	 * 
+	 * <p>
+	 * If negotiation fails, including because the peer did not present the required token, the
+	 * socket is closed and this constructor throws.
+	 * 
+	 * @param plugin the Trace RMI plugin
+	 * @param socket the socket to the back-end debugger
+	 * @param requiredToken the token the peer must present during negotiation, or null if this
+	 *            handler was created by connecting out to an address chosen by the user
+	 * @throws IOException if there is an issue with the I/O streams
+	 * @throws TraceRmiError if negotiation fails
+	 */
+	public TraceRmiHandler(TraceRmiPlugin plugin, Socket socket, String requiredToken)
+			throws IOException {
+		this.requiredToken =
+			requiredToken == null ? null : requiredToken.getBytes(StandardCharsets.UTF_8);
 		this.plugin = plugin;
 		plugin.addHandler(this);
 		this.socket = socket;
@@ -263,7 +294,19 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 
 		this.autoServiceWiring = AutoService.wireServicesConsumed(plugin, this);
 
-		this.negotiate();
+		try {
+			this.negotiate();
+		}
+		catch (Throwable e) {
+			plugin.removeHandler(this);
+			try {
+				socket.close();
+			}
+			catch (IOException e2) {
+				// Already failing
+			}
+			throw e;
+		}
 	}
 
 	protected void flushXReqQueue(Throwable exc) {
@@ -403,7 +446,9 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 	protected RootMessage receive() {
 		try {
 			// May return null when the socket is closed normally
-			return recvDelimited(in);
+			// The peer is not trusted until negotiation completes, so bound what it can allocate
+			return recvDelimited(in,
+				negotiate.isDone() ? Integer.MAX_VALUE : MAX_NEGOTIATE_PACKET_LENGTH);
 		}
 		catch (IOException e) {
 			// Also return null for abnormal closure
@@ -435,12 +480,15 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 		return buf;
 	}
 
-	protected static RootMessage recvDelimited(InputStream in) throws IOException {
+	protected static RootMessage recvDelimited(InputStream in, int maxLen) throws IOException {
 		byte[] lenBuf = recvAll(in, Integer.BYTES);
 		if (lenBuf == null) {
 			return null;
 		}
 		int len = ByteBuffer.wrap(lenBuf).getInt();
+		if (len < 0 || len > maxLen) {
+			throw new IOException("Invalid packet length: " + len);
+		}
 		byte[] datBuf = recvAll(in, len);
 		if (datBuf == null) {
 			return null;
@@ -504,13 +552,28 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 
 	protected void negotiate() {
 		RootMessage req = receive();
-		RootMessage rep = dispatchNegotiate.handle(req);
 		if (req == null) {
 			throw new TraceRmiError("Could not receive negotiation request");
 		}
-		if (!send(rep)) {
+		RootMessage rep = dispatchNegotiate.handle(req);
+		boolean sent = send(rep);
+		if (!negotiate.isDone() || negotiate.isCompletedExceptionally()) {
+			// Never proceed to nominal dispatch unless negotiation succeeded
+			negotiate.completeExceptionally(new TraceRmiError("Negotiation failed"));
+			throw new TraceRmiError("Negotiation failed: " +
+				(rep.hasError() ? rep.getError().getMessage() : "no reply"));
+		}
+		if (!sent) {
 			throw new TraceRmiError("Could not respond during negotiation");
 		}
+	}
+
+	protected boolean isTokenValid(String token) {
+		if (requiredToken == null) {
+			return true;
+		}
+		// MessageDigest.isEqual is constant-time with respect to the contents
+		return MessageDigest.isEqual(requiredToken, token.getBytes(StandardCharsets.UTF_8));
 	}
 
 	private interface Dispatcher {
@@ -1035,6 +1098,11 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 	}
 
 	protected ReplyNegotiate handleNegotiate(RequestNegotiate req) {
+		if (!isTokenValid(req.getToken())) {
+			AuthenticationError error = new AuthenticationError();
+			negotiate.completeExceptionally(error);
+			throw error;
+		}
 		if (!VERSION.equals(req.getVersion())) {
 			VersionMismatchError error = new VersionMismatchError(req.getVersion());
 			negotiate.completeExceptionally(error);

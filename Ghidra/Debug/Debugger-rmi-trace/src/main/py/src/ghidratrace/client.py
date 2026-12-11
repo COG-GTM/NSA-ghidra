@@ -25,6 +25,7 @@ from concurrent.futures import Executor, Future
 from contextlib import contextmanager
 from dataclasses import dataclass
 import inspect
+import os
 import socket
 import sys
 from threading import Thread, Lock, RLock
@@ -49,6 +50,7 @@ from .util import send_delimited, recv_delimited
 # * every pyproject.toml file (incl. deps)
 # * TraceRmiHandler.VERSION
 VERSION = '12.0'
+TOKEN_ENV = 'GHIDRA_TRACE_RMI_TOKEN'
 
 
 E = TypeVar('E')
@@ -929,7 +931,17 @@ class Client(object):
             return Client._read_obj_desc(msg.child_desc), sch.OBJECT
         raise ValueError("Could not read value: {}".format(msg))
 
-    def __init__(self, s, description: str, method_registry: MethodRegistry):
+    def __init__(self, s, description: str, method_registry: MethodRegistry,
+                 token: Optional[str] = None):
+        """Create a client and negotiate with the front end.
+
+        The token authenticates this client to a listening front end.
+        If omitted, it is taken from the GHIDRA_TRACE_RMI_TOKEN
+        environment variable, which Ghidra's launchers set.
+        """
+        if token is None:
+            token = os.environ.get(TOKEN_ENV, '')
+        self._token: str = token
         self._traces: Dict[int, Trace] = {}
         self._next_trace_id: int = 1
         self.tlock: Lock = Lock()
@@ -1339,6 +1351,7 @@ class Client(object):
         root = bufs.RootMessage()
         root.request_negotiate.version = VERSION
         root.request_negotiate.description = description
+        root.request_negotiate.token = self._token
         self._write_methods(root.request_negotiate.methods,
                             self._method_registry._methods.values())
 

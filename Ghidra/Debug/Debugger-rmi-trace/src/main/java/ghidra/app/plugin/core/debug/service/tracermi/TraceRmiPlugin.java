@@ -165,6 +165,12 @@ public class TraceRmiPlugin extends Plugin implements InternalTraceRmiService {
 	}
 
 	@Override
+	public String getServerToken() {
+		TraceRmiServer server = this.server;
+		return server == null ? null : server.getToken();
+	}
+
+	@Override
 	@SuppressWarnings("resource")
 	public TraceRmiHandler connect(SocketAddress address) throws IOException {
 		Socket socket = new Socket();

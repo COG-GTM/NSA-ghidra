@@ -46,6 +46,7 @@ public abstract class ScriptAttributesParser {
 	public static final String ENV_GHIDRA_TRACE_RMI_ADDR = "GHIDRA_TRACE_RMI_ADDR";
 	public static final String ENV_GHIDRA_TRACE_RMI_HOST = "GHIDRA_TRACE_RMI_HOST";
 	public static final String ENV_GHIDRA_TRACE_RMI_PORT = "GHIDRA_TRACE_RMI_PORT";
+	public static final String ENV_GHIDRA_TRACE_RMI_TOKEN = "GHIDRA_TRACE_RMI_TOKEN";
 
 	public static final String AT_ARG = "@arg";
 	public static final String AT_ARGS = "@args";
@@ -361,10 +362,11 @@ public abstract class ScriptAttributesParser {
 	 * @param args the arguments to process
 	 * @param dependencies a set of module names this script needs
 	 * @param address the address of the listening TraceRmi socket
+	 * @param token the token the back end must present to the listening TraceRmi socket
 	 */
 	public static void processArguments(List<String> commandLine, Map<String, String> env,
 			File script, Map<String, LaunchParameter<?>> parameters, Map<String, ValStr<?>> args,
-			Set<String> dependencies, SocketAddress address) {
+			Set<String> dependencies, SocketAddress address, String token) {
 
 		commandLine.add(script.getAbsolutePath());
 
@@ -394,6 +396,11 @@ public abstract class ScriptAttributesParser {
 				env.put(ENV_GHIDRA_TRACE_RMI_HOST, tcp.getAddress().getHostAddress());
 				env.put(ENV_GHIDRA_TRACE_RMI_PORT, Integer.toString(tcp.getPort()));
 			}
+		}
+		// Never let a token inherited from Ghidra's own environment reach the back end
+		env.remove(ENV_GHIDRA_TRACE_RMI_TOKEN);
+		if (token != null) {
+			env.put(ENV_GHIDRA_TRACE_RMI_TOKEN, token);
 		}
 
 		LaunchParameter<?> param;

@@ -210,7 +210,7 @@ def ghidra_trace_listen(address: str = '0.0.0.0:0') -> None:
         c, (chost, cport) = s.accept()
         s.close()
         print("Connection from {}:{}".format(chost, cport))
-        STATE.client = Client(c, "x64dbg", methods.REGISTRY)
+        STATE.client = Client(c, "x64dbg", methods.REGISTRY, token='')
     except ValueError:
         raise RuntimeError("port must be numeric")
 

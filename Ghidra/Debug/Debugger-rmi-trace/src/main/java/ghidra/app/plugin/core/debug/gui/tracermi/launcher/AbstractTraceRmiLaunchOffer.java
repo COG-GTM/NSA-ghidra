@@ -545,7 +545,7 @@ public abstract class AbstractTraceRmiLaunchOffer implements TraceRmiLaunchOffer
 
 	protected abstract TraceRmiBackEnd launchBackEnd(TaskMonitor monitor,
 			Map<String, TerminalSession> sessions, Map<String, ValStr<?>> args,
-			SocketAddress address) throws Exception;
+			SocketAddress address, String token) throws Exception;
 
 	protected TraceRmiHandler acceptOrSessionEnds(DefaultTraceRmiAcceptor acceptor,
 			TraceRmiBackEnd backEnd)
@@ -710,7 +710,8 @@ public abstract class AbstractTraceRmiLaunchOffer implements TraceRmiLaunchOffer
 
 				monitor.setMessage("Launching back-end");
 				TraceRmiBackEnd backEnd =
-					launchBackEnd(monitor, sessions, args, acceptor.getAddress());
+					launchBackEnd(monitor, sessions, args, acceptor.getAddress(),
+						acceptor.getToken());
 				monitor.increment();
 
 				/**

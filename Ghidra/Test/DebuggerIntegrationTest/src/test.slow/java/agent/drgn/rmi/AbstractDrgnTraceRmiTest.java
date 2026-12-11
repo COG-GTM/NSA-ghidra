@@ -51,6 +51,9 @@ import ghidra.util.SystemUtilities;
 import junit.framework.AssertionFailedError;
 
 public abstract class AbstractDrgnTraceRmiTest extends AbstractGhidraHeadedDebuggerTest {
+	/** The token of the most recent acceptor, passed to the back end's environment */
+	protected String rmiToken;
+
 
 	protected static final String CORE = "core.12137";
 	protected static final String MDO = "/New Traces/" + CORE;
@@ -182,6 +185,9 @@ public abstract class AbstractDrgnTraceRmiTest extends AbstractGhidraHeadedDebug
 		ProcessBuilder pb = new ProcessBuilder(pythonPath.toString(), "-c",
 			rf.getAbsolutePath(), fp.toFile().getAbsolutePath());
 		setPythonPath(pb);
+		if (rmiToken != null) {
+			pb.environment().put("GHIDRA_TRACE_RMI_TOKEN", rmiToken);
+		}
 
 		// If commands come from file, Python will quit after EOF.
 		Msg.info(this, "outFile: " + outFile);
@@ -277,6 +283,7 @@ public abstract class AbstractDrgnTraceRmiTest extends AbstractGhidraHeadedDebug
 	protected PythonAndConnection startAndConnectDrgn(Function<String, String> scriptSupplier)
 			throws Exception {
 		TraceRmiAcceptor acceptor = traceRmi.acceptOne(null);
+		rmiToken = acceptor.getToken();
 		ExecInDrgn exec =
 			execInDrgn(scriptSupplier.apply(sockToStringForPython(acceptor.getAddress())));
 		acceptor.setTimeout(CONNECT_TIMEOUT_MS);

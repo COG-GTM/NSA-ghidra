@@ -78,6 +78,12 @@
     connect to a listening Ghidra. Once the connection is established, the listening port is
     closed. The back end plays the role of Trace RMI client.</P>
 
+    <P>Ghidra generates a secret token for each listening socket and prints it to the Debug
+    Console. The back end must present that token, which it reads from the
+    <CODE>GHIDRA_TRACE_RMI_TOKEN</CODE> environment variable, or Ghidra rejects the connection.
+    Ghidra's launchers set the variable automatically. For a manual connection, set it in the back
+    end's environment before starting the debugger.</P>
+
     <H3><A name="close"></A>Close</H3>
 
     <P>Right-click a connection or acceptor to access this action. For an acceptor, this will
@@ -100,6 +106,13 @@
     out how to have it connect to a listening Ghidra. The listening port remains open no matter how
     many connections it has accepted. It is still possible to connect by other means while the
     server is active.</P>
+
+    <P>Ghidra generates a secret token for each listening socket and prints it to the Debug
+    Console. The back end must present that token, which it reads from the
+    <CODE>GHIDRA_TRACE_RMI_TOKEN</CODE> environment variable, or Ghidra rejects the connection.
+    Ghidra's launchers do not use this server. Each opens its own listener and sets the variable
+    for the back end it starts. To connect a back end to this server, set the variable to this
+    server's token in the back end's environment before starting the debugger.</P>
 
     <H3><A name="stop_server"></A>Stop Server</H3>
 
