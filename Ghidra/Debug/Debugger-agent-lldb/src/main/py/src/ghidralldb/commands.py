@@ -337,7 +337,7 @@ def ghidra_trace_listen(debugger: lldb.SBDebugger, command: str,
         s.close()
         print(f"Connection from {chost}:{cport}")
         STATE.client = Client(
-            c, util.LLDB_VERSION.display, methods.REGISTRY)
+            c, util.LLDB_VERSION.display, methods.REGISTRY, token='')
     except ValueError:
         raise RuntimeError("PORT must be numeric")
 
