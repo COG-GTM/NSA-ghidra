@@ -87,6 +87,7 @@ public class JavaCommandsTest extends AbstractJavaTraceRmiTest {
 	//@Test
 	public void testManual() throws Exception {
 		TraceRmiAcceptor acceptor = traceRmi.acceptOne(null);
+		Msg.info(this, "First set GHIDRA_TRACE_RMI_TOKEN=" + acceptor.getToken());
 		Msg.info(this,
 			"Use: cmds.ghidraTraceConnect(" + sockToStringForJshell(acceptor.getAddress()) + ")");
 		TraceRmiConnection connection = acceptor.accept();
