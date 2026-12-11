@@ -30,22 +30,29 @@
 //
 //The detector covers the techniques most commonly seen in modern malware:
 //  - Win32 IsDebuggerPresent / CheckRemoteDebuggerPresent
-//  - Native NtQueryInformationProcess (ProcessDebugPort / ProcessDebugObjectHandle)
+//  - Native NtQueryInformationProcess (ProcessDebugPort / ProcessDebugObjectHandle /
+//    ProcessDebugFlags) and NtQuerySystemInformation (SystemKernelDebuggerInformation)
 //  - Native NtSetInformationThread (ThreadHideFromDebugger)
+//  - Native NtClose (invalid-handle exception probe) and NtQueryObject (DebugObject
+//    enumeration)
 //  - OutputDebugStringA/W debugger-probe pattern
+//  - FindWindowA/W debugger window-class enumeration and BlockInput interference
+//  - GetTickCount / GetTickCount64 / QueryPerformanceCounter timing-delta checks
 //  - Manual SEH / VEH-based debugger detection (AddVectoredExceptionHandler,
 //    SetUnhandledExceptionFilter)
-//  - Manual PEB / NtGlobalFlag access via fs:[0x30] (x86), gs:[0x60] (x64),
-//    and the TEB self-pointer at fs:[0x18]
+//  - Manual PEB / TEB / SEH access via fs:[0x00], fs:[0x18], fs:[0x20], fs:[0x30],
+//    fs:[0x34], fs:[0x60] (x86) and gs:[0x30], gs:[0x40], gs:[0x60], gs:[0x68] (x64)
 //  - rdtsc / cpuid timing-based debugger detection
-//  - INT 3 (0xCC) scan loops (cmp byte ptr [...], 0xCC)
+//  - INT 3 (0xCC) anchors and scan loops (cmp byte ptr [...], 0xCC), INT 2D
+//    kernel debugger service traps, and trap-flag PUSHF/POPF manipulation
 //  - cpuid leaf 0x40000000 hypervisor brand-string checks
 //    (KVMKVMKVM, Microsoft Hv, VMwareVMware, XenVMMXenVMM, prl hyperv  ,
-//     VBoxVBoxVBox)
+//     VBoxVBoxVBox, TCGTCGTCGTCG, bhyve bhyve )
 //  - VMware backdoor I/O instruction (IN / OUT against port 0x5658 'VX' with
 //    'VMXh' magic in EAX)
-//  - Anti-VM string artefacts (VMware, VirtualBox, QEMU, Xen, Parallels,
-//    Sandboxie)
+//  - Descriptor-table / system-register anti-VM checks (SIDT, SGDT, SLDT, STR, SMSW)
+//  - Anti-VM / anti-debug string artefacts (VMware, VirtualBox, QEMU, Xen,
+//    Parallels, Sandboxie, Hyper-V, VirtualPC, bochs, wine, \\.\SICE, \\.\NTICE)
 //
 //To smoke-test the script without a real malware sample, build the synthetic
 //PE32 fixture with AntiDebugAntiVMDetector_build_fixture.py (the .bin itself
@@ -120,11 +127,14 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		"XenVMMXenVMM",
 		"prl hyperv",
 		"VBoxVBoxVBox",
+		"TCGTCGTCGTCG",
+		"bhyve bhyve",
 	};
 
-	// Plain anti-VM artefact strings commonly seen in evasion checks.
+	// Plain anti-VM / anti-debug artefact strings commonly seen in evasion checks.
 	private static final String[] ANTIVM_ARTIFACT_STRINGS = {
 		"VMware", "VirtualBox", "QEMU", "Xen", "Parallels", "Sandboxie",
+		"Hyper-V", "VirtualPC", "bochs", "wine", "\\\\.\\SICE", "\\\\.\\NTICE",
 	};
 
 	// Anti-debug API names -> short technique label and operational note.
@@ -170,6 +180,50 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 			"Manual SEH debugger detection",
 			"Used to catch exceptions a debugger would normally absorb -- "
 				+ "if the filter never fires, a debugger is attached."));
+		ANTI_DEBUG_APIS.put("NtQuerySystemInformation", new ApiNote(
+			"Native NtQuerySystemInformation",
+			"With SystemKernelDebuggerInformation (0x23) this queries whether "
+				+ "a kernel debugger is enabled or attached."));
+		ANTI_DEBUG_APIS.put("ZwQuerySystemInformation", new ApiNote(
+			"Native ZwQuerySystemInformation",
+			"Zw* alias of NtQuerySystemInformation; same kernel-debugger probe effect."));
+		ANTI_DEBUG_APIS.put("FindWindowA", new ApiNote(
+			"FindWindow debugger window probe",
+			"Enumerates top-level windows by class/title to detect OllyDbg, "
+				+ "x64dbg, IDA, WinDbg, or other analysis-tool GUIs."));
+		ANTI_DEBUG_APIS.put("FindWindowW", new ApiNote(
+			"FindWindow debugger window probe",
+			"Unicode variant of FindWindow; enumerates top-level windows to "
+				+ "detect debugger or analysis-tool GUIs."));
+		ANTI_DEBUG_APIS.put("NtClose", new ApiNote(
+			"Native NtClose invalid-handle probe",
+			"Passing an invalid or protected handle raises STATUS_INVALID_HANDLE "
+				+ "only when a debugger is attached."));
+		ANTI_DEBUG_APIS.put("ZwClose", new ApiNote(
+			"Native ZwClose invalid-handle probe",
+			"Zw* alias of NtClose; same invalid-handle exception anti-debug trick."));
+		ANTI_DEBUG_APIS.put("GetTickCount", new ApiNote(
+			"GetTickCount timing check",
+			"Elapsed-time delta across a code block detects single-stepping "
+				+ "or breakpoint pauses under a debugger."));
+		ANTI_DEBUG_APIS.put("GetTickCount64", new ApiNote(
+			"GetTickCount timing check",
+			"64-bit variant of GetTickCount used in timing-delta anti-debug checks."));
+		ANTI_DEBUG_APIS.put("QueryPerformanceCounter", new ApiNote(
+			"QueryPerformanceCounter timing check",
+			"High-resolution timing-delta probe used to detect single-step "
+				+ "debugging or sandbox instrumentation."));
+		ANTI_DEBUG_APIS.put("BlockInput", new ApiNote(
+			"BlockInput anti-debug interference",
+			"Disables keyboard and mouse input to obstruct interactive "
+				+ "debugging during sensitive execution."));
+		ANTI_DEBUG_APIS.put("NtQueryObject", new ApiNote(
+			"Native NtQueryObject DebugObject probe",
+			"Queries ObjectAllTypesInformation / ObjectTypeInformation to "
+				+ "detect active DebugObject kernel handles."));
+		ANTI_DEBUG_APIS.put("ZwQueryObject", new ApiNote(
+			"Native ZwQueryObject DebugObject probe",
+			"Zw* alias of NtQueryObject; same DebugObject enumeration anti-debug trick."));
 	}
 
 	// ------------------------------------------------------------------
@@ -325,6 +379,8 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 	// ------------------------------------------------------------------
 
 	private void scanInstructionPatterns() throws Exception {
+		boolean isX86 = "x86".equalsIgnoreCase(
+			currentProgram.getLanguage().getProcessor().toString());
 		Listing listing = currentProgram.getListing();
 		InstructionIterator it = listing.getInstructions(true);
 		while (it.hasNext()) {
@@ -362,6 +418,75 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 							+ "trap or as the trigger for SEH/VEH-based "
 							+ "debugger detection.",
 						"INT 3 anti-debug anchor"));
+					break;
+
+				case "INT":
+					if (isX86) {
+						recordIntInterruptFinding(insn);
+					}
+					break;
+
+				case "SIDT":
+					recordFinding(new Finding(
+						CAT_ANTIVM,
+						"SIDT (Red Pill) anti-VM check",
+						insn.getMinAddress(),
+						"SIDT stores the Interrupt Descriptor Table Register -- "
+							+ "classic 'Red Pill' check comparing the IDT base "
+							+ "against hypervisor ranges.",
+						"SIDT (Red Pill) anti-VM check"));
+					break;
+
+				case "SGDT":
+					recordFinding(new Finding(
+						CAT_ANTIVM,
+						"SGDT anti-VM check",
+						insn.getMinAddress(),
+						"SGDT stores the Global Descriptor Table Register -- "
+							+ "used by No Pill / ScoopyNG checks to detect "
+							+ "virtualized GDT base addresses.",
+						"SGDT anti-VM check"));
+					break;
+
+				case "SLDT":
+					recordFinding(new Finding(
+						CAT_ANTIVM,
+						"SLDT anti-VM check",
+						insn.getMinAddress(),
+						"SLDT stores the Local Descriptor Table selector -- "
+							+ "non-zero values are used to fingerprint "
+							+ "virtualized environments.",
+						"SLDT anti-VM check"));
+					break;
+
+				case "STR":
+					if (isX86) {
+						recordFinding(new Finding(
+							CAT_ANTIVM,
+							"STR (Store Task Register) anti-VM check",
+							insn.getMinAddress(),
+							"STR stores the Task Register selector -- compared "
+								+ "against known VMware/VirtualPC selector values "
+								+ "to detect a VM.",
+							"STR anti-VM check"));
+					}
+					break;
+
+				case "SMSW":
+					recordFinding(new Finding(
+						CAT_ANTIVM,
+						"SMSW anti-VM check",
+						insn.getMinAddress(),
+						"SMSW reads the low 16 bits of CR0 without Ring-0 "
+							+ "privileges -- used to detect hypervisor-modified "
+							+ "machine status flags.",
+						"SMSW anti-VM check"));
+					break;
+
+				case "POPF":
+				case "POPFD":
+				case "POPFQ":
+					recordTrapFlagFinding(insn);
 					break;
 
 				case "IN":
@@ -477,6 +602,96 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		}
 	}
 
+	private void recordIntInterruptFinding(Instruction insn) {
+		// INT 0x2D (CD 2D) is the Windows kernel debugger service interrupt.
+		for (int opi = 0; opi < insn.getNumOperands(); opi++) {
+			Object[] objs = insn.getOpObjects(opi);
+			for (Object o : objs) {
+				if (o instanceof Scalar && ((Scalar) o).getUnsignedValue() == 0x2DL) {
+					recordFinding(new Finding(
+						CAT_ANTIDBG,
+						"INT 2D debugger check",
+						insn.getMinAddress(),
+						"INT 2D kernel debugger service interrupt -- causes a "
+							+ "debugger to swallow the exception or skip the "
+							+ "following byte instead of dispatching to SEH/VEH.",
+						"INT 2D anti-debug trap"));
+					return;
+				}
+			}
+		}
+	}
+
+	private void recordTrapFlagFinding(Instruction insn) {
+		// Walk back up to 8 instructions from POPF/POPFD/POPFQ looking for a
+		// matching PUSHF/PUSHFD/PUSHFQ and an OR/BTS that sets the Trap Flag
+		// (bit 8 = 0x100) on either [sp/esp/rsp] or a register pushed right
+		// before POPF*.
+		boolean foundPushf = false;
+		boolean setsTrapFlag = false;
+		Register pushedReg = null;
+		Instruction cursor = insn.getPrevious();
+		for (int i = 0; cursor != null && i < 8; i++) {
+			String m = cursor.getMnemonicString();
+			if (m != null) {
+				String mu = m.toUpperCase();
+				if ("PUSHF".equals(mu) || "PUSHFD".equals(mu) || "PUSHFQ".equals(mu)) {
+					foundPushf = true;
+					break;
+				}
+				if ("POPF".equals(mu) || "POPFD".equals(mu) || "POPFQ".equals(mu)
+						|| "RET".equals(mu) || "CALL".equals(mu)) {
+					break;
+				}
+				if ("PUSH".equals(mu) && pushedReg == null && cursor.getNumOperands() >= 1) {
+					Object[] op0 = cursor.getOpObjects(0);
+					if (op0.length == 1 && op0[0] instanceof Register) {
+						pushedReg = ((Register) op0[0]).getBaseRegister();
+					}
+				}
+				if (("OR".equals(mu) || "BTS".equals(mu)) && cursor.getNumOperands() >= 2) {
+					boolean targetsFlags = false;
+					Object[] dstObjs = cursor.getOpObjects(0);
+					for (Object o : dstObjs) {
+						if (o instanceof Register) {
+							Register reg = (Register) o;
+							String rname = reg.getName().toUpperCase();
+							if ("SP".equals(rname) || "ESP".equals(rname) || "RSP".equals(rname)
+									|| (pushedReg != null
+										&& pushedReg.equals(reg.getBaseRegister()))) {
+								targetsFlags = true;
+								break;
+							}
+						}
+					}
+					if (targetsFlags) {
+						for (Object o : cursor.getOpObjects(1)) {
+							if (o instanceof Scalar) {
+								long val = ((Scalar) o).getUnsignedValue();
+								if (("OR".equals(mu) && (val & 0x100L) != 0)
+										|| ("BTS".equals(mu) && val == 8L)) {
+									setsTrapFlag = true;
+									break;
+								}
+							}
+						}
+					}
+				}
+			}
+			cursor = cursor.getPrevious();
+		}
+		if (foundPushf && setsTrapFlag) {
+			recordFinding(new Finding(
+				CAT_ANTIDBG,
+				"Trap-flag PUSHF/POPF manipulation",
+				insn.getMinAddress(),
+				"PUSHF/POPF sequence setting EFLAGS Trap Flag (bit 8, 0x100) -- "
+					+ "triggers STATUS_SINGLE_STEP so malware can detect a "
+					+ "debugger that swallows the exception.",
+				"Trap-flag PUSHF/POPF anti-debug"));
+		}
+	}
+
 	private void recordIntScanLoopFinding(Instruction insn) {
 		// cmp ?, 0xCC -- look at every operand.
 		for (int opi = 0; opi < insn.getNumOperands(); opi++) {
@@ -540,15 +755,44 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 					+ "x64, classic anti-debug primitive (PEB.BeingDebugged "
 					+ "is at PEB+0x02, NtGlobalFlag at PEB+0xBC).";
 			}
+			else if (isFs && offset == 0x0L) {
+				technique = "fs:[0x00] SEH chain access";
+				comment   = "Access to fs:[0x00] (TEB.NtTib.ExceptionList) -- "
+					+ "manual SEH frame installation or walking, commonly "
+					+ "used in x86 exception-based anti-debug checks.";
+			}
 			else if (isFs && offset == 0x18L) {
 				technique = "fs:[0x18] TEB self-pointer";
 				comment   = "Read of fs:[0x18] -- TEB self-pointer load, "
 					+ "typically the first hop in an x86 PEB chain.";
 			}
+			else if (isFs && offset == 0x20L) {
+				technique = "fs:[0x20] TEB ClientId PID access";
+				comment   = "Read of fs:[0x20] (TEB.ClientId.UniqueProcess) -- "
+					+ "direct PID lookup bypassing GetCurrentProcessId, often "
+					+ "used in anti-debug self-checks.";
+			}
+			else if (isFs && offset == 0x34L) {
+				technique = "fs:[0x34] TEB LastErrorValue access";
+				comment   = "Read of fs:[0x34] (TEB.LastErrorValue) -- direct "
+					+ "GetLastError lookup on x86, commonly paired with "
+					+ "OutputDebugString anti-debug probes.";
+			}
 			else if (isGs && offset == 0x30L) {
 				technique = "gs:[0x30] TEB self-pointer";
 				comment   = "Read of gs:[0x30] -- TEB self-pointer load on "
 					+ "x64, typically the first hop in a PEB chain.";
+			}
+			else if (isGs && offset == 0x40L) {
+				technique = "gs:[0x40] TEB ClientId PID access";
+				comment   = "Read of gs:[0x40] (TEB.ClientId.UniqueProcess) -- "
+					+ "direct PID lookup on x64 bypassing GetCurrentProcessId.";
+			}
+			else if (isGs && offset == 0x68L) {
+				technique = "gs:[0x68] TEB LastErrorValue access";
+				comment   = "Read of gs:[0x68] (TEB.LastErrorValue) -- direct "
+					+ "GetLastError lookup on x64, commonly paired with "
+					+ "OutputDebugString anti-debug probes.";
 			}
 			else if (isFs && offset == 0x60L) {
 				technique = "fs:[0x60] PEB-style access";
@@ -704,14 +948,18 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 				if (hit == null) {
 					break;
 				}
-				String technique = needles.get(n);
-				if (seen.get(technique).add(hit)) {
-					recordFinding(new Finding(
-						CAT_ANTIVM,
-						technique,
-						hit,
-						technique + " present in program data.",
-						technique));
+				boolean validHit = !"wine".equalsIgnoreCase(n)
+					|| isWordBoundedInMemory(mem, hit, pat.length);
+				if (validHit) {
+					String technique = needles.get(n);
+					if (seen.get(technique).add(hit)) {
+						recordFinding(new Finding(
+							CAT_ANTIVM,
+							technique,
+							hit,
+							technique + " present in program data.",
+							technique));
+					}
 				}
 				try {
 					cursor = hit.add(1);
@@ -726,11 +974,64 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 	private String matchNeedle(String haystack, Iterable<String> needles) {
 		String h = haystack.toLowerCase();
 		for (String n : needles) {
-			if (h.contains(n.toLowerCase())) {
+			String nl = n.toLowerCase();
+			if ("wine".equals(nl)) {
+				if (containsWordBounded(h, nl)) {
+					return n;
+				}
+			}
+			else if (h.contains(nl)) {
 				return n;
 			}
 		}
 		return null;
+	}
+
+	private static boolean isWordBoundedInMemory(
+			ghidra.program.model.mem.Memory mem, Address hit, int len) {
+		try {
+			Address prev = hit.subtract(1);
+			if (mem.contains(prev)) {
+				int b = mem.getByte(prev) & 0xFF;
+				if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')) {
+					return false;
+				}
+			}
+		}
+		catch (Exception ignored) {
+			// Start of address space or unreadable byte counts as a boundary.
+		}
+		try {
+			Address next = hit.add(len);
+			if (mem.contains(next)) {
+				int b = mem.getByte(next) & 0xFF;
+				if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')) {
+					return false;
+				}
+			}
+		}
+		catch (Exception ignored) {
+			// End of address space or unreadable byte counts as a boundary.
+		}
+		return true;
+	}
+
+	private static boolean containsWordBounded(String haystack, String needle) {
+		int from = 0;
+		while (true) {
+			int idx = haystack.indexOf(needle, from);
+			if (idx < 0) {
+				return false;
+			}
+			boolean leftOk = (idx == 0) || !Character.isLetter(haystack.charAt(idx - 1));
+			int after = idx + needle.length();
+			boolean rightOk = (after >= haystack.length())
+				|| !Character.isLetter(haystack.charAt(after));
+			if (leftOk && rightOk) {
+				return true;
+			}
+			from = idx + 1;
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -897,15 +1198,32 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		required.put("OutputDebugString debugger probe",       1);
 		required.put("Manual VEH debugger detection",          1);
 		required.put("Manual SEH debugger detection",          1);
+		required.put("Native NtQuerySystemInformation",        1);
+		required.put("FindWindow debugger window probe",       2);
+		required.put("Native NtClose invalid-handle probe",    1);
+		required.put("GetTickCount timing check",              1);
+		required.put("QueryPerformanceCounter timing check",   1);
+		required.put("BlockInput anti-debug interference",     1);
+		required.put("Native NtQueryObject DebugObject probe", 1);
 		required.put("RDTSC timing check",                     2);
 		required.put("CPUID hypervisor leaf 0x40000000",       1);
 		required.put("CPUID timing/feature probe",             1);
 		required.put("INT3 (0xCC) anchor",                     1);
 		required.put("INT3 (0xCC) scan loop",                  1);
+		required.put("INT 2D debugger check",                  1);
+		required.put("SIDT (Red Pill) anti-VM check",          1);
+		required.put("SGDT anti-VM check",                     1);
+		required.put("SLDT anti-VM check",                     1);
+		required.put("STR (Store Task Register) anti-VM check",1);
+		required.put("SMSW anti-VM check",                     1);
+		required.put("Trap-flag PUSHF/POPF manipulation",      1);
 		required.put("VMware backdoor port IN",                1);
 		required.put("VMware backdoor port OUT",               1);
+		required.put("fs:[0x00] SEH chain access",             1);
 		required.put("fs:[0x30] PEB access",                   1);
 		required.put("fs:[0x18] TEB self-pointer",             1);
+		required.put("fs:[0x20] TEB ClientId PID access",      1);
+		required.put("fs:[0x34] TEB LastErrorValue access",    1);
 
 		Map<String, Integer> actual = new TreeMap<>();
 		for (Finding f : findings) {

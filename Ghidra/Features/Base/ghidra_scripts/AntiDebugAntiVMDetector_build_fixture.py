@@ -60,7 +60,7 @@ SIZE_OF_HEADERS  = 0x00000200
 # ---------------------------------------------------------------------------
 # Imports table description
 # ---------------------------------------------------------------------------
-# Two DLLs, with the functions in the order they will be called from .text.
+# Three DLLs, with the functions in the order they will be called from .text.
 # Order matters: it determines IAT slot indices, which we patch into the
 # call-through-IAT instructions below.
 
@@ -71,10 +71,20 @@ IMPORTS = [
         "OutputDebugStringA",
         "AddVectoredExceptionHandler",
         "SetUnhandledExceptionFilter",
+        "GetTickCount",
+        "QueryPerformanceCounter",
+    ]),
+    ("USER32.dll", [
+        "FindWindowA",
+        "FindWindowW",
+        "BlockInput",
     ]),
     ("ntdll.dll", [
         "NtQueryInformationProcess",
         "NtSetInformationThread",
+        "NtQuerySystemInformation",
+        "NtClose",
+        "NtQueryObject",
     ]),
 ]
 
@@ -92,12 +102,20 @@ ANTI_VM_STRINGS = [
     ("HV_XEN",       b"XenVMMXenVMM\x00"),
     ("HV_PARALLELS", b"prl hyperv  \x00"),
     ("HV_VBOX",      b"VBoxVBoxVBox\x00"),
+    ("HV_QEMU_TCG",  b"TCGTCGTCGTCG\x00"),
+    ("HV_BHYVE",     b"bhyve bhyve \x00"),
     ("S_VMWARE",     b"VMware\x00"),
     ("S_VBOX",       b"VirtualBox\x00"),
     ("S_QEMU",       b"QEMU\x00"),
     ("S_XEN",        b"Xen\x00"),
     ("S_PARALLELS",  b"Parallels\x00"),
     ("S_SANDBOXIE",  b"Sandboxie\x00"),
+    ("S_HYPERV",     b"Hyper-V\x00"),
+    ("S_VIRTUALPC",  b"VirtualPC\x00"),
+    ("S_BOCHS",      b"bochs\x00"),
+    ("S_WINE",       b"wine\x00"),
+    ("S_SICE",       rb"\\.\SICE" + b"\x00"),
+    ("S_NTICE",      rb"\\.\NTICE" + b"\x00"),
 ]
 
 
@@ -233,6 +251,14 @@ def build_text(iat_slots, string_rvas):
     call_iat("OutputDebugStringA")
     call_iat("AddVectoredExceptionHandler")
     call_iat("SetUnhandledExceptionFilter")
+    call_iat("NtQuerySystemInformation")
+    call_iat("FindWindowA")
+    call_iat("FindWindowW")
+    call_iat("NtClose")
+    call_iat("GetTickCount")
+    call_iat("QueryPerformanceCounter")
+    call_iat("BlockInput")
+    call_iat("NtQueryObject")
 
     # ---- RDTSC / RDTSC timing pair ----
     code.extend(b"\x0F\x31")             # rdtsc
@@ -256,6 +282,22 @@ def build_text(iat_slots, string_rvas):
     code.extend(b"\x74\x02")             # jz $+4
     code.extend(b"\x90\x90")             # nop nop
 
+    # ---- INT 2D kernel debugger service interrupt ----
+    code.extend(b"\xCD\x2D")             # int 0x2d
+    code.extend(b"\x90")                 # nop (skipped byte under debugger)
+
+    # ---- Descriptor-table / system-register anti-VM checks ----
+    code.extend(b"\x0F\x01\x08")         # sidt [eax]
+    code.extend(b"\x0F\x01\x00")         # sgdt [eax]
+    code.extend(b"\x0F\x00\xC0")         # sldt eax
+    code.extend(b"\x0F\x00\xC8")         # str eax
+    code.extend(b"\x0F\x01\xE0")         # smsw eax
+
+    # ---- Trap-flag PUSHF/POPF manipulation ----
+    code.extend(b"\x9C")                             # pushfd
+    code.extend(b"\x81\x0C\x24\x00\x01\x00\x00")     # or dword ptr [esp], 0x100
+    code.extend(b"\x9D")                             # popfd
+
     # ---- VMware backdoor I/O ----
     mov_eax_imm32(0x564D5868)            # 'VMXh'
     code.extend(b"\xB9\x0A\x00\x00\x00") # mov ecx, 0x0A
@@ -263,9 +305,12 @@ def build_text(iat_slots, string_rvas):
     code.extend(b"\xED")                 # in eax, dx
     code.extend(b"\xEF")                 # out dx, eax (also detected)
 
-    # ---- PEB / TEB segment-override accesses ----
+    # ---- PEB / TEB / SEH segment-override accesses ----
+    code.extend(b"\x64\xA1\x00\x00\x00\x00")  # mov eax, fs:[0x00]   (SEH chain)
     code.extend(b"\x64\xA1\x30\x00\x00\x00")  # mov eax, fs:[0x30]   (PEB)
     code.extend(b"\x64\xA1\x18\x00\x00\x00")  # mov eax, fs:[0x18]   (TEB self)
+    code.extend(b"\x64\xA1\x20\x00\x00\x00")  # mov eax, fs:[0x20]   (TEB ClientId PID)
+    code.extend(b"\x64\xA1\x34\x00\x00\x00")  # mov eax, fs:[0x34]   (TEB LastErrorValue)
     code.extend(b"\x64\xA1\x60\x00\x00\x00")  # mov eax, fs:[0x60]   (also seen)
 
     # ---- String references (anti-VM artifact strings) ----
