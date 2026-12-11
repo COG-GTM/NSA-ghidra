@@ -11,7 +11,7 @@ The script is a single Java file plus a synthetic test fixture, all under
 |------|---------|
 | `AntiDebugAntiVMDetector.java` | The detector script. |
 | `AntiDebugAntiVMDetector.README.md` | This document. |
-| `AntiDebugAntiVMDetector_build_fixture.py` | Builder for the synthetic PE32 test fixture (`AntiDebugAntiVMDetector_fixture.bin`). The repository follows Ghidra's contribution policy of *not* committing self-generated binaries; the analyst regenerates the fixture locally before running the self-test (see below). |
+| `AntiDebugAntiVMDetector_build_fixture.py` | Builder for the synthetic PE32 and PE32+ test fixtures. The repository follows Ghidra's contribution policy of *not* committing self-generated binaries; the analyst regenerates the fixtures locally before running the self-test (see below). |
 
 ## What the script detects
 
@@ -23,7 +23,12 @@ The script is a single Java file plus a synthetic test fixture, all under
 | AntiDebug | `NtSetInformationThread` / `ZwSetInformationThread` (`ThreadHideFromDebugger`) | Symbol references. |
 | AntiDebug | `OutputDebugStringA` / `OutputDebugStringW` debugger probe | Symbol references. |
 | AntiDebug | Manual SEH / VEH (`AddVectoredExceptionHandler`, `SetUnhandledExceptionFilter`) | Symbol references. |
-| AntiDebug | PEB / NtGlobalFlag access via `fs:[0x30]` (x86), `gs:[0x60]` (x64), TEB self at `fs:[0x18]` / `gs:[0x30]` | Operand text + offset. |
+| AntiDebug | `NtClose` invalid-handle probe | Symbol references; no validation of the handle argument. |
+| AntiDebug | `FindWindowA` / `FindWindowW` / `EnumWindows` debugger window-class checks | Symbol references; no validation of the window class. |
+| AntiDebug | `NtYieldExecution` debugger or sandbox timing probe | Symbol references. |
+| AntiDebug | PEB pointer access via `fs:[0x30]` (x86) or `gs:[0x60]` (x64), and TEB self at `fs:[0x18]` / `gs:[0x30]` | Operand text + offset. |
+| AntiDebug | `PEB.BeingDebugged` read | Read at `+0x02` from a register loaded with the PEB pointer. |
+| AntiDebug | `PEB.NtGlobalFlag` read | Read at `+0x68` (x86) or `+0xBC` (x64) from a register loaded with the PEB pointer. |
 | AntiDebug | RDTSC / RDTSCP timing checks | Mnemonic match. |
 | AntiDebug | CPUID timing / feature probe | Mnemonic match. |
 | AntiDebug | INT 3 anchor (single `0xCC`) | Mnemonic match. |
@@ -81,20 +86,19 @@ support/analyzeHeadless <project_dir> <project_name> \
     -deleteProject
 ```
 
-The builder script has no third-party dependencies (Python 3 standard library
-only) and produces a deterministic 2 048-byte PE32 every time, so the
-`-import` path above is stable across runs and machines.
+To test the x64 field offsets as well, run the builder with `--x64` and
+repeat the headless command with `AntiDebugAntiVMDetector_fixture_x64.bin`
+as the import.
 
 The script throws an `AssertionError` if any required technique is missing,
 which causes `analyzeHeadless` to exit non-zero.
 
 ## Self-test against the synthetic fixture
 
-The builder produces `AntiDebugAntiVMDetector_fixture.bin`, a hand-crafted,
-intentionally *non-runnable* PE32 (file extension `.bin` so it cannot be
-double-clicked). Its entry point is a single `int 3` followed by a `ret` and
-then the synthetic detection patterns -- it does not perform any real action
-when loaded.
+The builder produces a hand-crafted PE32 fixture (or PE32+ with `--x64`).
+The entry point returns immediately; Ghidra discovers the synthetic
+detection patterns by following a conditional branch that is never taken
+at runtime.
 
 Build it locally before running the self-test:
 
@@ -102,29 +106,32 @@ Build it locally before running the self-test:
 python3 Ghidra/Features/Base/ghidra_scripts/AntiDebugAntiVMDetector_build_fixture.py
 ```
 
-The builder uses only the Python 3 standard library and produces the same
-2 048-byte file every time. The fixture is **not** committed to the repository
-(per Ghidra's `CONTRIBUTING.md` policy on self-generated binaries) and is
+The builder uses only the Python 3 standard library and produces deterministic
+output. The fixtures are **not** committed to the repository
+(per Ghidra's `CONTRIBUTING.md` policy on self-generated binaries) and are
 regenerated on demand.
 
-The fixture exercises every detection branch in the script:
+The fixtures exercise these detection patterns:
 
 - Calls (via the IAT) to `IsDebuggerPresent`, `CheckRemoteDebuggerPresent`,
   `NtQueryInformationProcess`, `NtSetInformationThread`, `OutputDebugStringA`,
-  `AddVectoredExceptionHandler`, and `SetUnhandledExceptionFilter`.
+  `AddVectoredExceptionHandler`, `SetUnhandledExceptionFilter`, `NtClose`,
+  `FindWindowA`, `FindWindowW`, `EnumWindows`, and `NtYieldExecution`.
 - An RDTSC / RDTSC pair with `sub eax, esi` between them.
 - `CPUID` with `EAX = 0x40000000` (hypervisor brand probe) and a generic
   leaf-1 `CPUID`.
-- A bare `INT 3` byte followed by an `INT 3` scan loop
-  (`cmp byte ptr [esi], 0xCC; je $+4`).
+- An `INT 3` scan loop (`cmp byte ptr [esi], 0xCC; je $+4`), plus a bare
+  `INT 3` byte at the end of the patterns.
 - The VMware backdoor sequence (`mov eax, 'VMXh'; mov dx, 0x5658; in/out`).
-- `mov eax, fs:[0x30]`, `mov eax, fs:[0x18]`, and `mov eax, fs:[0x60]`.
+- Direct PEB-pointer loads followed by `movzx` of `BeingDebugged` and `mov`
+  of `NtGlobalFlag` at the architecture-specific offset, plus TEB self-pointer
+  accesses.
 - 12 anti-VM strings (six hypervisor brands plus six artefact names),
   each referenced by code.
 
 ## Walkthrough — what to expect on the fixture
 
-After running the script with **Self-test mode = Yes** against the bundled
+After running the script with **Self-test mode = Yes** against the PE32
 fixture, the script console prints a checklist of detections:
 
 ```
@@ -136,6 +143,11 @@ fixture, the script console prints a checklist of detections:
 [+] OutputDebugString debugger probe: 1 (>= 1)
 [+] Manual VEH debugger detection: 1 (>= 1)
 [+] Manual SEH debugger detection: 1 (>= 1)
+[+] NtClose invalid-handle probe: 1 (>= 1)
+[+] FindWindowA debugger window probe: 1 (>= 1)
+[+] FindWindowW debugger window probe: 1 (>= 1)
+[+] EnumWindows debugger window probe: 1 (>= 1)
+[+] NtYieldExecution timing probe: 1 (>= 1)
 [+] RDTSC timing check: 2 (>= 2)
 [+] CPUID hypervisor leaf 0x40000000: 1 (>= 1)
 [+] CPUID timing/feature probe: 1 (>= 1)
@@ -143,12 +155,17 @@ fixture, the script console prints a checklist of detections:
 [+] INT3 (0xCC) scan loop: 1 (>= 1)
 [+] VMware backdoor port IN: 1 (>= 1)
 [+] VMware backdoor port OUT: 1 (>= 1)
-[+] fs:[0x30] PEB access: 1 (>= 1)
+[+] fs:[0x30] PEB access: 2 (>= 1)
 [+] fs:[0x18] TEB self-pointer: 1 (>= 1)
+[+] PEB.BeingDebugged read: 1 (>= 1)
+[+] PEB.NtGlobalFlag read: 1 (>= 1)
 [+] Hypervisor brand string 'KVMKVMKVM': ...
 ... (one line per anti-VM string) ...
 [+] Self-test PASSED -- all required techniques detected.
 ```
+
+The PE32+ fixture reports `gs:[0x60] PEB access` and
+`gs:[0x30] TEB self-pointer` instead of the corresponding `fs:` findings.
 
 Open the **Bookmark Manager** afterwards to see one bookmark per finding,
 grouped by `AntiDebug` and `AntiVM` categories. The single function in the
@@ -157,9 +174,9 @@ fixture is renamed to a name like `antidbg_FUN_00401000` and tagged with both
 
 ## Operational interpretation
 
-- An *AntiDebug* hit means the binary is actively trying to detect an
-  attached debugger. Treat each call site as a candidate patch point before
-  running the sample under a dynamic analysis harness.
+- An *AntiDebug* hit is a candidate debugger check, not proof of intent.
+  Inspect the arguments and surrounding code to distinguish ordinary API
+  use from an anti-debug probe.
 - An *AntiVM* hit means the binary is actively trying to detect a virtualised
   or sandboxed execution environment. Investigate before executing on shared
   analysis VMs -- the sample may behave differently (or not at all) compared
@@ -172,7 +189,9 @@ fixture is renamed to a name like `antidbg_FUN_00401000` and tagged with both
   techniques from this script.
 - The PEB-offset detection relies on the disassembler emitting a textual
   `fs:` / `gs:` segment override. If the language definition for an exotic
-  PE variant doesn't, that branch will silently skip.
+  PE variant doesn't, that branch will silently skip. The field-read check
+  looks for a direct PEB load in the preceding four instructions on the same
+  fall-through path and does not track register copies or indirect PEB walks.
 - The INT-3 scan-loop heuristic flags any `cmp ?, 0xCC` instruction and may
   produce false positives in code that legitimately compares against
   `0xCC` for non-debug reasons.

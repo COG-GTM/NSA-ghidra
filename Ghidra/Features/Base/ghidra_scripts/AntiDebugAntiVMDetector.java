@@ -32,11 +32,13 @@
 //  - Win32 IsDebuggerPresent / CheckRemoteDebuggerPresent
 //  - Native NtQueryInformationProcess (ProcessDebugPort / ProcessDebugObjectHandle)
 //  - Native NtSetInformationThread (ThreadHideFromDebugger)
+//  - NtClose invalid-handle and NtYieldExecution timing probes
+//  - FindWindowA/W and EnumWindows debugger window-class checks
 //  - OutputDebugStringA/W debugger-probe pattern
 //  - Manual SEH / VEH-based debugger detection (AddVectoredExceptionHandler,
 //    SetUnhandledExceptionFilter)
-//  - Manual PEB / NtGlobalFlag access via fs:[0x30] (x86), gs:[0x60] (x64),
-//    and the TEB self-pointer at fs:[0x18]
+//  - Manual PEB access via fs:[0x30] (x86) or gs:[0x60] (x64), followed by
+//    BeingDebugged or NtGlobalFlag reads, and TEB self-pointer access
 //  - rdtsc / cpuid timing-based debugger detection
 //  - INT 3 (0xCC) scan loops (cmp byte ptr [...], 0xCC)
 //  - cpuid leaf 0x40000000 hypervisor brand-string checks
@@ -48,10 +50,10 @@
 //    Sandboxie)
 //
 //To smoke-test the script without a real malware sample, build the synthetic
-//PE32 fixture with AntiDebugAntiVMDetector_build_fixture.py (the .bin itself
+//PE32 or PE32+ fixture with AntiDebugAntiVMDetector_build_fixture.py (the .bin itself
 //is intentionally NOT committed to the repository per Ghidra's contribution
 //policy on self-generated binaries), import the resulting
-//AntiDebugAntiVMDetector_fixture.bin into Ghidra as a 32-bit PE, let
+//AntiDebugAntiVMDetector_fixture.bin (or the _x64 variant) into Ghidra, let
 //auto-analysis finish, then run this script.  If invoked with a script
 //argument of "--selftest" (headless) or by answering "Yes" to the self-test
 //prompt (interactive) the script also asserts a minimum number of findings
@@ -72,6 +74,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -86,11 +89,13 @@ import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.scalar.Scalar;
+import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
+import ghidra.util.exception.CancelledException;
 
 public class AntiDebugAntiVMDetector extends GhidraScript {
 
@@ -170,6 +175,21 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 			"Manual SEH debugger detection",
 			"Used to catch exceptions a debugger would normally absorb -- "
 				+ "if the filter never fires, a debugger is attached."));
+		ANTI_DEBUG_APIS.put("NtClose", new ApiNote(
+			"NtClose invalid-handle probe",
+			"Closing an invalid handle can raise an exception under a debugger."));
+		ANTI_DEBUG_APIS.put("FindWindowA", new ApiNote(
+			"FindWindowA debugger window probe",
+			"Can look up a window by a known debugger class name."));
+		ANTI_DEBUG_APIS.put("FindWindowW", new ApiNote(
+			"FindWindowW debugger window probe",
+			"Can look up a window by a known debugger class name."));
+		ANTI_DEBUG_APIS.put("EnumWindows", new ApiNote(
+			"EnumWindows debugger window probe",
+			"Can enumerate windows to look for known debugger classes."));
+		ANTI_DEBUG_APIS.put("NtYieldExecution", new ApiNote(
+			"NtYieldExecution timing probe",
+			"Yield status or timing can be checked for debugger or sandbox effects."));
 	}
 
 	// ------------------------------------------------------------------
@@ -326,6 +346,8 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 
 	private void scanInstructionPatterns() throws Exception {
 		Listing listing = currentProgram.getListing();
+		boolean isX86 = "x86".equals(currentProgram.getLanguage().getProcessor().toString());
+		int pointerSize = currentProgram.getDefaultPointerSize();
 		InstructionIterator it = listing.getInstructions(true);
 		while (it.hasNext()) {
 			monitor.checkCancelled();
@@ -380,7 +402,78 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 
 			// fs: / gs: segment override accesses to known PEB / TEB offsets.
 			recordSegmentOverrideFinding(insn);
+			if (isX86 && (pointerSize == 4 || pointerSize == 8)) {
+				recordPebFieldFinding(insn, pointerSize);
+			}
 		}
+	}
+
+	private void recordPebFieldFinding(Instruction insn, int pointerSize) throws CancelledException {
+		for (int i = 0; i < insn.getNumOperands(); i++) {
+			Object[] objects = insn.getOpObjects(i);
+			if (objects.length != 2 || !(objects[0] instanceof Register base) ||
+				!(objects[1] instanceof Scalar displacement) || base.getNumBytes() != pointerSize) {
+				continue;
+			}
+			long offset = displacement.getSignedValue();
+			String technique;
+			String comment;
+			if (offset == 0x02) {
+				technique = "PEB.BeingDebugged read";
+				comment = "Read of PEB.BeingDebugged -- checks whether a debugger is attached.";
+			}
+			else if (offset == (pointerSize == 4 ? 0x68 : 0xbc)) {
+				technique = "PEB.NtGlobalFlag read";
+				comment = "Read of PEB.NtGlobalFlag -- heap-debugging flags can indicate "
+					+ "that a debugger started the process.";
+			}
+			else {
+				continue;
+			}
+			String rep = insn.getDefaultOperandRepresentation(i);
+			if (rep == null || !rep.contains("[") || !rep.contains("+") || rep.contains(":") ||
+				rep.contains("*")) {
+				continue;
+			}
+			RefType refType = insn.getOperandRefType(i);
+			if (refType != null && refType.isRead() && followsPebLoad(insn, base, pointerSize)) {
+				recordFinding(new Finding(CAT_ANTIDBG, technique, insn.getMinAddress(),
+					comment, technique));
+			}
+		}
+	}
+
+	private boolean followsPebLoad(Instruction insn, Register base, int pointerSize)
+			throws CancelledException {
+		String source = pointerSize == 4 ? "fs:[0x30]" : "gs:[0x60]";
+		for (int i = 0; i < 4; i++) {
+			Reference[] refs = getReferencesTo(insn.getMinAddress());
+			monitor.checkCancelled();
+			for (Reference ref : refs) {
+				if (ref.getReferenceType().isJump() || ref.getReferenceType().isCall()) {
+					return false;
+				}
+			}
+			Instruction prev = insn.getPrevious();
+			if (prev == null || prev.getFlowType().isCall() ||
+				!insn.getMinAddress().equals(prev.getFallThrough())) {
+				return false;
+			}
+			if ("MOV".equalsIgnoreCase(prev.getMnemonicString()) &&
+				base.equals(prev.getRegister(0))) {
+				String rep = prev.getDefaultOperandRepresentation(1);
+				if (rep != null && rep.toLowerCase(Locale.ROOT).endsWith(source)) {
+					return true;
+				}
+			}
+			for (Object result : prev.getResultObjects()) {
+				if (result instanceof Register written && base.contains(written)) {
+					return false;
+				}
+			}
+			insn = prev;
+		}
+		return false;
 	}
 
 	private void recordCpuidFinding(Instruction insn) {
@@ -897,6 +990,11 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		required.put("OutputDebugString debugger probe",       1);
 		required.put("Manual VEH debugger detection",          1);
 		required.put("Manual SEH debugger detection",          1);
+		required.put("NtClose invalid-handle probe",          1);
+		required.put("FindWindowA debugger window probe",      1);
+		required.put("FindWindowW debugger window probe",      1);
+		required.put("EnumWindows debugger window probe",      1);
+		required.put("NtYieldExecution timing probe",          1);
 		required.put("RDTSC timing check",                     2);
 		required.put("CPUID hypervisor leaf 0x40000000",       1);
 		required.put("CPUID timing/feature probe",             1);
@@ -904,8 +1002,16 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		required.put("INT3 (0xCC) scan loop",                  1);
 		required.put("VMware backdoor port IN",                1);
 		required.put("VMware backdoor port OUT",               1);
-		required.put("fs:[0x30] PEB access",                   1);
-		required.put("fs:[0x18] TEB self-pointer",             1);
+		if (currentProgram.getDefaultPointerSize() == 8) {
+			required.put("gs:[0x60] PEB access",              1);
+			required.put("gs:[0x30] TEB self-pointer",        1);
+		}
+		else {
+			required.put("fs:[0x30] PEB access",              1);
+			required.put("fs:[0x18] TEB self-pointer",        1);
+		}
+		required.put("PEB.BeingDebugged read",                 1);
+		required.put("PEB.NtGlobalFlag read",                  1);
 
 		Map<String, Integer> actual = new TreeMap<>();
 		for (Finding f : findings) {

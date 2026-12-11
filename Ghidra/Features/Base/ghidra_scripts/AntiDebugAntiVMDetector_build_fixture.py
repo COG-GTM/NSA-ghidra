@@ -13,19 +13,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Builds a small, benign synthetic PE32 fixture that exercises every detection
-# branch in AntiDebugAntiVMDetector.java.  The output is intentionally NOT a
-# runnable program -- the entry point is a single int3 followed by ret -- and
-# the file is written with a .bin extension so it cannot be double-clicked into
-# execution.  Ghidra still recognises it as a PE32 by magic and runs the full
-# import / disassembly / string analysis pipeline against it.
+# Builds a small, benign synthetic PE32 or PE32+ fixture for static analysis.
+# The entry point returns immediately; the detection patterns are on a
+# branch Ghidra can disassemble but that is never taken at runtime.
 #
 # Usage (from a checkout of this repo):
-#   python3 AntiDebugAntiVMDetector_build_fixture.py
+#   python3 AntiDebugAntiVMDetector_build_fixture.py [--x64]
 #
 # Re-run after editing if the fixture needs to be regenerated.  The output is
 # fully deterministic.
 
+import argparse
 import os
 import struct
 import sys
@@ -60,9 +58,7 @@ SIZE_OF_HEADERS  = 0x00000200
 # ---------------------------------------------------------------------------
 # Imports table description
 # ---------------------------------------------------------------------------
-# Two DLLs, with the functions in the order they will be called from .text.
-# Order matters: it determines IAT slot indices, which we patch into the
-# call-through-IAT instructions below.
+# Imports determine the IAT slots referenced by the synthetic calls below.
 
 IMPORTS = [
     ("KERNEL32.dll", [
@@ -75,6 +71,13 @@ IMPORTS = [
     ("ntdll.dll", [
         "NtQueryInformationProcess",
         "NtSetInformationThread",
+        "NtClose",
+        "NtYieldExecution",
+    ]),
+    ("USER32.dll", [
+        "FindWindowA",
+        "FindWindowW",
+        "EnumWindows",
     ]),
 ]
 
@@ -107,29 +110,31 @@ ANTI_VM_STRINGS = [
 # Layout inside .idata (offsets from IDATA_RVA):
 #   IID (Import Directory Table)   : (N+1) * 0x14 bytes
 #   For each DLL:
-#     ILT (Import Lookup Table)    : (M+1) * 4 bytes
-#     IAT (Import Address Table)   : (M+1) * 4 bytes
+#     ILT (Import Lookup Table)    : (M+1) pointer-sized entries
+#     IAT (Import Address Table)   : (M+1) pointer-sized entries
 #     DLL name                     : null-terminated
 #     For each function:
 #       Hint (2 bytes) + name + null
 #
 # We pre-compute every offset so we can patch IAT slot addresses into .text.
 
-def build_idata():
+def build_idata(x64):
     blob = bytearray()
     iid_size = (len(IMPORTS) + 1) * 0x14   # one extra null IID
     cursor = iid_size
 
-    iid_entries = []          # (ilt_rva, iat_rva, name_rva)
+    thunk_size = 8 if x64 else 4
+    thunk_format = "<Q" if x64 else "<I"
     iat_slot_rvas = {}        # function name -> RVA of its IAT slot
 
     # First pass: assign offsets for each DLL's ILT, IAT, name, hint/name table
     per_dll_layout = []
     for (dll_name, funcs) in IMPORTS:
+        cursor = align_up(cursor, thunk_size)
         ilt_offset = cursor
-        cursor += (len(funcs) + 1) * 4
+        cursor += (len(funcs) + 1) * thunk_size
         iat_offset = cursor
-        cursor += (len(funcs) + 1) * 4
+        cursor += (len(funcs) + 1) * thunk_size
         name_offset = cursor
         cursor += len(dll_name) + 1
         # Hint/name entries (2-byte hint + name + null, 2-byte aligned)
@@ -173,13 +178,13 @@ def build_idata():
         # ILT and IAT both reference Hint/Name RVA, with high bit clear
         for j, fn in enumerate(layout["funcs"]):
             hint_name_rva = IDATA_RVA + layout["hint_names"][j]
-            entry = struct.pack("<I", hint_name_rva)
-            ilt_pos = layout["ilt"] - iid_size + j * 4
-            iat_pos = layout["iat"] - iid_size + j * 4
+            entry = struct.pack(thunk_format, hint_name_rva)
+            ilt_pos = layout["ilt"] - iid_size + j * thunk_size
+            iat_pos = layout["iat"] - iid_size + j * thunk_size
             write_at(body, ilt_pos, entry)
             write_at(body, iat_pos, entry)
             # remember slot for .text patching
-            iat_slot_rvas[fn] = IMAGE_BASE + IDATA_RVA + layout["iat"] + j * 4
+            iat_slot_rvas[fn] = IMAGE_BASE + IDATA_RVA + layout["iat"] + j * thunk_size
             # hint/name table
             hn = struct.pack("<H", 0) + fn.encode("ascii") + b"\x00"
             write_at(body, layout["hint_names"][j] - iid_size, hn)
@@ -207,18 +212,20 @@ def build_rdata():
 
 
 # ---------------------------------------------------------------------------
-# Build .text -- raw x86-32 bytes covering every detection branch
+# Build .text -- raw x86 detection patterns
 # ---------------------------------------------------------------------------
 
-def build_text(iat_slots, string_rvas):
-    """Return the raw bytes for the .text section.  Every detection branch in
-    AntiDebugAntiVMDetector.java triggers on something here."""
-    code = bytearray()
+def build_text(iat_slots, string_rvas, x64):
+    code = bytearray(b"\x31\xC0\x75\x01\xC3")  # xor eax, eax; jnz patterns; ret
 
     def call_iat(name):
-        # call dword ptr [absolute32]   (FF 15 imm32)
+        # call [rip+disp32] on x64; call [absolute32] on x86.
         code.extend(b"\xFF\x15")
-        code.extend(struct.pack("<I", iat_slots[name]))
+        if x64:
+            next_ip = IMAGE_BASE + TEXT_RVA + len(code) + 4
+            code.extend(struct.pack("<i", iat_slots[name] - next_ip))
+        else:
+            code.extend(struct.pack("<I", iat_slots[name]))
 
     def mov_eax_imm32(value):
         # B8 imm32
@@ -233,6 +240,11 @@ def build_text(iat_slots, string_rvas):
     call_iat("OutputDebugStringA")
     call_iat("AddVectoredExceptionHandler")
     call_iat("SetUnhandledExceptionFilter")
+    call_iat("NtClose")
+    call_iat("FindWindowA")
+    call_iat("FindWindowW")
+    call_iat("EnumWindows")
+    call_iat("NtYieldExecution")
 
     # ---- RDTSC / RDTSC timing pair ----
     code.extend(b"\x0F\x31")             # rdtsc
@@ -263,10 +275,21 @@ def build_text(iat_slots, string_rvas):
     code.extend(b"\xED")                 # in eax, dx
     code.extend(b"\xEF")                 # out dx, eax (also detected)
 
-    # ---- PEB / TEB segment-override accesses ----
-    code.extend(b"\x64\xA1\x30\x00\x00\x00")  # mov eax, fs:[0x30]   (PEB)
-    code.extend(b"\x64\xA1\x18\x00\x00\x00")  # mov eax, fs:[0x18]   (TEB self)
-    code.extend(b"\x64\xA1\x60\x00\x00\x00")  # mov eax, fs:[0x60]   (also seen)
+    # ---- PEB field reads and TEB self-pointer accesses ----
+    skip_being_debugged = b"\x75\x04"  # jnz over the four-byte movzx
+    if x64:
+        peb_load = b"\x65\x48\x8B\x04\x25\x60\x00\x00\x00"  # mov rax, gs:[0x60]
+        code.extend(peb_load + skip_being_debugged)
+        code.extend(b"\x0F\xB6\x40\x02")  # movzx eax, byte ptr [rax+0x02]
+        code.extend(peb_load + b"\x8B\x80\xBC\x00\x00\x00")  # mov eax, [rax+0xBC]
+        code.extend(b"\x65\x48\x8B\x04\x25\x30\x00\x00\x00")  # mov rax, gs:[0x30]
+    else:
+        peb_load = b"\x64\xA1\x30\x00\x00\x00"  # mov eax, fs:[0x30]
+        code.extend(peb_load + skip_being_debugged)
+        code.extend(b"\x0F\xB6\x40\x02")  # movzx eax, byte ptr [eax+0x02]
+        code.extend(peb_load + b"\x8B\x40\x68")  # mov eax, [eax+0x68]
+        code.extend(b"\x64\xA1\x18\x00\x00\x00")  # mov eax, fs:[0x18] (TEB self)
+        code.extend(b"\x64\xA1\x60\x00\x00\x00")  # mov eax, fs:[0x60] (also seen)
 
     # ---- String references (anti-VM artifact strings) ----
     # Generate `mov eax, imm32` against each string RVA so Ghidra creates a
@@ -286,10 +309,10 @@ def build_text(iat_slots, string_rvas):
 # Build the full PE
 # ---------------------------------------------------------------------------
 
-def build_pe():
+def build_pe(x64=False):
     rdata_bytes, string_rvas = build_rdata()
-    idata_bytes, iat_slots = build_idata()
-    text_bytes = build_text(iat_slots, string_rvas)
+    idata_bytes, iat_slots = build_idata(x64)
+    text_bytes = build_text(iat_slots, string_rvas, x64)
 
     # Section raw sizes (file-aligned)
     text_raw  = align_up(len(text_bytes),  FILE_ALIGN)
@@ -316,10 +339,10 @@ def build_pe():
 
     # ---- COFF header (20 bytes) ----
     NUMBER_OF_SECTIONS = 3
-    SIZE_OF_OPT_HDR    = 224     # PE32 standard
-    CHARACTERISTICS    = 0x0102  # EXECUTABLE_IMAGE | 32BIT_MACHINE
+    SIZE_OF_OPT_HDR    = 240 if x64 else 224
+    CHARACTERISTICS   = 0x0022 if x64 else 0x0102
     coff = struct.pack("<HHIIIHH",
-        0x014c,                  # Machine = i386
+        0x8664 if x64 else 0x014c,  # Machine = AMD64 or i386
         NUMBER_OF_SECTIONS,
         0,                       # TimeDateStamp
         0,                       # PointerToSymbolTable
@@ -328,23 +351,24 @@ def build_pe():
         CHARACTERISTICS,
     )
 
-    # ---- Optional header (PE32, 224 bytes) ----
+    # ---- Optional header ----
     SIZE_OF_CODE        = text_raw
     SIZE_OF_INIT_DATA   = rdata_raw + idata_raw
     BASE_OF_CODE        = TEXT_RVA
     BASE_OF_DATA        = RDATA_RVA
     SIZE_OF_IMAGE       = image_size
 
-    opt = struct.pack("<HBBIIIIIIIIIHHHHHHIIIIHHIIIIII",
-        0x010b,                  # Magic = PE32
+    opt = struct.pack("<HBBIIIII",
+        0x020b if x64 else 0x010b,  # PE32+ or PE32
         0x00, 0x00,              # MajorLinkerVersion / MinorLinkerVersion
         SIZE_OF_CODE,            # SizeOfCode
         SIZE_OF_INIT_DATA,       # SizeOfInitializedData
         0,                       # SizeOfUninitializedData
         ENTRY_RVA,               # AddressOfEntryPoint
         BASE_OF_CODE,
-        BASE_OF_DATA,
-        IMAGE_BASE,
+    )
+    opt += struct.pack("<Q", IMAGE_BASE) if x64 else struct.pack("<II", BASE_OF_DATA, IMAGE_BASE)
+    opt += struct.pack("<IIHHHHHHIIIIHH",
         SECTION_ALIGN,
         FILE_ALIGN,
         4, 0,                    # OS major/minor
@@ -356,6 +380,8 @@ def build_pe():
         0,                       # CheckSum
         0x0003,                  # Subsystem = WINDOWS_CUI
         0x0000,                  # DllCharacteristics
+    )
+    opt += struct.pack("<QQQQII" if x64 else "<IIIIII",
         0x00100000,              # SizeOfStackReserve
         0x00001000,              # SizeOfStackCommit
         0x00100000,              # SizeOfHeapReserve
@@ -401,13 +427,17 @@ def build_pe():
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Build a synthetic detector fixture.")
+    parser.add_argument("--x64", action="store_true", help="Build the PE32+ variant.")
+    args = parser.parse_args()
     here = os.path.dirname(os.path.abspath(__file__))
-    out_path = os.path.join(here, "AntiDebugAntiVMDetector_fixture.bin")
-    image = build_pe()
+    suffix = "_x64" if args.x64 else ""
+    out_path = os.path.join(here, f"AntiDebugAntiVMDetector_fixture{suffix}.bin")
+    image = build_pe(args.x64)
     with open(out_path, "wb") as f:
         f.write(image)
     print(f"Wrote {out_path} ({len(image)} bytes)")
-    print("Import into Ghidra as a 32-bit PE; run AntiDebugAntiVMDetector.java to verify.")
+    print("Import into Ghidra as a PE; run AntiDebugAntiVMDetector.java to verify.")
     return 0
 
 
