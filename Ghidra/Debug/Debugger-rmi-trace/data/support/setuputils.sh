@@ -98,7 +98,9 @@ compute-ssh-args() {
 		sshargs+=($OPT_EXTRA_SSH_ARGS)
 	fi
 	sshargs+=("$OPT_HOST")
-	sshargs+=("TERM='$TERM' $qargs")
+	local qtoken
+	printf -v qtoken '%q' "$GHIDRA_TRACE_RMI_TOKEN"
+	sshargs+=("TERM='$TERM' GHIDRA_TRACE_RMI_TOKEN=$qtoken $qargs")
 }
 
 check-result-and-prompt-mitigation() {

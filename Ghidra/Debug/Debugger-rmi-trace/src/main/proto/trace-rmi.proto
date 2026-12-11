@@ -439,6 +439,8 @@ message RequestNegotiate {
 	string version = 1;
 	repeated Method methods = 2;
 	string description = 3;
+	// The authentication token issued by the front end for the listening socket
+	string token = 4;
 }
 
 message ReplyNegotiate {

@@ -78,7 +78,7 @@ function Compute-Ssh-Args {
 	if ("$Env:OPT_EXTRA_SSH_ARGS" -ne "") {
 		$sshargs+=("$Env:OPT_EXTRA_SSH_ARGS")
 	}
-	$sshargs+=("$Env:OPT_HOST", "TERM='$Env:TERM' $cmdline")
+	$sshargs+=("$Env:OPT_HOST", "TERM='$Env:TERM' GHIDRA_TRACE_RMI_TOKEN='$Env:GHIDRA_TRACE_RMI_TOKEN' $cmdline")
 
 	return $sshargs
 }

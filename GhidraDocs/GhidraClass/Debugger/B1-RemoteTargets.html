@@ -352,6 +352,12 @@ it.</p></li>
 <li><p>Click <strong>Listen</strong>, and then take note of the
 acceptor’s port number in the Connections window, e.g.,
 “12345.”</p></li>
+<li><p>Ghidra generates a secret token for the acceptor and prints it
+to the Debug Console, e.g., “The back end must set
+GHIDRA_TRACE_RMI_TOKEN=0123…cdef to connect.” On the remote system,
+export it before starting <code>gdb</code>, e.g.,
+<code>export GHIDRA_TRACE_RMI_TOKEN=0123...cdef</code>. Ghidra rejects
+any connection that does not present this token.</p></li>
 <li><p>Now, on the remote system, start <code>gdb</code> and type:</p>
 <div class="sourceCode" id="cb8"><pre
 class="sourceCode gdb"><code class="sourceCode gdbsyntax"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>python import ghidragdb</span>

@@ -71,6 +71,18 @@ public interface TraceRmiService {
 	boolean isServerStarted();
 
 	/**
+	 * Get the token a back end must present to connect to the server
+	 * 
+	 * <p>
+	 * A new token is generated each time the server is started. A connection that does not present
+	 * it during negotiation is rejected. The back end reads it from the
+	 * {@code GHIDRA_TRACE_RMI_TOKEN} environment variable.
+	 * 
+	 * @return the token, or null if the server is not started
+	 */
+	String getServerToken();
+
+	/**
 	 * Assuming a back-end debugger is listening, connect to it.
 	 * 
 	 * @param address the address (and port) of the back-end system

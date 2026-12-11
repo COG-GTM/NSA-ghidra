@@ -1,0 +1,18 @@
+RU-006 test evidence (branch build, Java 21, Gradle 8.14)
+
+## Fixed code: gradle :Debugger-rmi-trace:test :DebuggerIntegrationTest:test --tests '*tracermi*' ; gradle :DebuggerIntegrationTest:integrationTest --tests agent.TraceRmiPythonClientTest
+ghidra.app.plugin.core.debug.service.tracermi.TraceRmiTargetTest tests=1 skipped=0 failures=0 errors=0
+ghidra.app.plugin.core.debug.gui.tracermi.RemoteMethodInvocationDialogTest tests=2 skipped=0 failures=0 errors=0
+ghidra.app.plugin.core.debug.gui.tracermi.connection.TraceRmiConnectionManagerProviderTest tests=17 skipped=0 failures=0 errors=0
+ghidra.app.plugin.core.debug.service.tracermi.RemoteMethodTest tests=10 skipped=0 failures=0 errors=0
+ghidra.app.plugin.core.debug.service.tracermi.TraceRmiAuthenticationTest tests=6 skipped=0 failures=0 errors=0
+agent.TraceRmiPythonClientTest tests=13 skipped=0 failures=0 errors=0
+ghidra.app.plugin.core.debug.gui.tracermi.launcher.TraceRmiLauncherServicePluginTest tests=3 skipped=1 failures=1 errors=0
+ghidra.app.plugin.core.debug.gui.tracermi.launcher.ScriptTraceRmiLaunchOfferTest tests=13 skipped=0 failures=0 errors=0
+ghidra.app.plugin.core.debug.gui.tracermi.launcher.TraceRmiLaunchDialogTest tests=15 skipped=1 failures=0 errors=0
+ghidra.app.plugin.core.debug.service.tracermi.TraceRmiPerformanceTest tests=6 skipped=6 failures=0 errors=0
+
+TraceRmiLauncherServicePluginTest.testGetClassName fails because HelloWorld.class is absent from TestResources in this environment; it does not exercise Trace RMI negotiation.
+
+## Token check disabled (isTokenValid forced to true), same TraceRmiAuthenticationTest:
+tests=6 failures=4 errors=0  (the four rejection tests fail, i.e. they detect the pre-fix behavior)

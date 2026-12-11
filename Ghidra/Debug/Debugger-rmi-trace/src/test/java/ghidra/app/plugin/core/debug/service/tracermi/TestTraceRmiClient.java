@@ -33,11 +33,12 @@ public class TestTraceRmiClient {
 		this.socket = new ProtobufSocket<>(channel, RootMessage::parseFrom);
 	}
 
-	public void sendNegotiate(String description) throws IOException {
+	public void sendNegotiate(String description, String token) throws IOException {
 		socket.send(RootMessage.newBuilder()
 				.setRequestNegotiate(RequestNegotiate.newBuilder()
 						.setVersion(TraceRmiHandler.VERSION)
-						.setDescription(description))
+						.setDescription(description)
+						.setToken(token == null ? "" : token))
 				.build());
 	}
 

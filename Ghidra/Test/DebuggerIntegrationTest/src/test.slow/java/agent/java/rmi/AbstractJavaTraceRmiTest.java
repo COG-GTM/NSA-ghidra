@@ -52,6 +52,9 @@ import ghidra.util.Msg;
 import junit.framework.AssertionFailedError;
 
 public abstract class AbstractJavaTraceRmiTest extends AbstractGhidraHeadedDebuggerTest {
+	/** The token of the most recent acceptor, passed to the back end's environment */
+	protected String rmiToken;
+
 
 	/**
 	 * TODO: It would be nice if we didn't have to initialize a "Ghidra application" in order to use
@@ -188,6 +191,9 @@ public abstract class AbstractJavaTraceRmiTest extends AbstractGhidraHeadedDebug
 		pb.environment().put("OPT_TARGET_CLASS", "HelloWorld");
 		pb.environment().put("OPT_SUSPEND", "true");
 		pb.environment().put("OPT_INCLUDE", "n");
+		if (rmiToken != null) {
+			pb.environment().put("GHIDRA_TRACE_RMI_TOKEN", rmiToken);
+		}
 		//pb.inheritIO();
 		pb.redirectInput(ProcessBuilder.Redirect.PIPE);
 		pb.redirectOutput(outFile.toFile());
@@ -309,6 +315,7 @@ public abstract class AbstractJavaTraceRmiTest extends AbstractGhidraHeadedDebug
 	protected JshellAndConnection startAndConnectJshell(Function<String, String> scriptSupplier)
 			throws Exception {
 		TraceRmiAcceptor acceptor = traceRmi.acceptOne(null);
+		rmiToken = acceptor.getToken();
 		ExecInJshell exec =
 			execInJshell(scriptSupplier.apply(sockToStringForJshell(acceptor.getAddress())));
 		acceptor.setTimeout(TIMEOUT_SECONDS * 1000);

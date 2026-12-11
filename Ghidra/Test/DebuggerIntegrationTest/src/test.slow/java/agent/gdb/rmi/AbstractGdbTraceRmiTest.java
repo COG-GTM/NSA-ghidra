@@ -56,6 +56,9 @@ import ghidra.trace.model.target.path.KeyPath;
 import ghidra.util.*;
 
 public abstract class AbstractGdbTraceRmiTest extends AbstractGhidraHeadedDebuggerTest {
+	/** The token of the most recent acceptor, passed to the back end's environment */
+	protected String rmiToken;
+
 	/**
 	 * The tests are touchy about anything being printed on stderr, because that's usually where
 	 * Python stack traces go that otherwise are ignored. Unfortunately, GDB also emits some
@@ -194,6 +197,9 @@ public abstract class AbstractGdbTraceRmiTest extends AbstractGhidraHeadedDebugg
 	protected ExecInGdb execInGdb(String script) throws IOException {
 		ProcessBuilder pb = new ProcessBuilder(gdbPath.toString());
 		setPythonPath(pb);
+		if (rmiToken != null) {
+			pb.environment().put("GHIDRA_TRACE_RMI_TOKEN", rmiToken);
+		}
 
 		// If commands come from file, GDB will quit after EOF.
 		Msg.info(this, "outFile: " + outFile);
@@ -316,6 +322,7 @@ public abstract class AbstractGdbTraceRmiTest extends AbstractGhidraHeadedDebugg
 	protected GdbAndConnection startAndConnectGdb(Function<String, String> scriptSupplier)
 			throws Exception {
 		TraceRmiAcceptor acceptor = traceRmi.acceptOne(null);
+		rmiToken = acceptor.getToken();
 		ExecInGdb exec = execInGdb(scriptSupplier.apply(sockToStringForGdb(acceptor.getAddress())));
 		acceptor.setTimeout(CONNECT_TIMEOUT_MS);
 		try {

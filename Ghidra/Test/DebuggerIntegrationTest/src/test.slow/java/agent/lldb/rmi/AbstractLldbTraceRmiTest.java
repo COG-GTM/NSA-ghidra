@@ -58,6 +58,9 @@ import ghidra.trace.model.target.TraceObjectValue;
 import ghidra.util.*;
 
 public abstract class AbstractLldbTraceRmiTest extends AbstractGhidraHeadedDebuggerTest {
+	/** The token of the most recent acceptor, passed to the back end's environment */
+	protected String rmiToken;
+
 
 	record PlatDep(String name, String endian, String lang, String cSpec, String callMne,
 			String intReg, String floatReg) {
@@ -201,6 +204,9 @@ public abstract class AbstractLldbTraceRmiTest extends AbstractGhidraHeadedDebug
 		Pty pty = PtyFactory.local().openpty();
 		Map<String, String> env = new HashMap<>(System.getenv());
 		setPythonPath(env);
+		if (rmiToken != null) {
+			env.put("GHIDRA_TRACE_RMI_TOKEN", rmiToken);
+		}
 		env.put("TERM", "xterm-256color");
 		ByteArrayOutputStream capture = new ByteArrayOutputStream();
 		OutputStream out;
@@ -336,6 +342,7 @@ public abstract class AbstractLldbTraceRmiTest extends AbstractGhidraHeadedDebug
 	protected LldbAndConnection startAndConnectLldb(Function<String, String> scriptSupplier)
 			throws Exception {
 		TraceRmiAcceptor acceptor = traceRmi.acceptOne(null);
+		rmiToken = acceptor.getToken();
 		ExecInLldb exec =
 			execInLldb(scriptSupplier.apply(sockToStringForLldb(acceptor.getAddress())));
 		acceptor.setTimeout(CONNECT_TIMEOUT_MS);

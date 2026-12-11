@@ -132,6 +132,12 @@ public class JdiCommands {
 	}
 
 	public void ghidraTraceConnect(String address) {
+		Map<String, String> env = connector.getEnv();
+		String token = env == null ? null : env.get(RmiClient.ENV_TOKEN);
+		ghidraTraceConnect(address, token != null ? token : System.getenv(RmiClient.ENV_TOKEN));
+	}
+
+	public void ghidraTraceConnect(String address, String token) {
 		state.requireNoClient();
 		String[] addr = address.split(":");
 		if (addr.length != 2) {
@@ -142,7 +148,7 @@ public class JdiCommands {
 				SocketChannel.open(new InetSocketAddress(addr[0], Integer.parseInt(addr[1])));
 			state.client = new RmiClient(channel, "jdi");
 			state.client.setRegistry(connector.remoteMethodRegistry);
-			state.client.negotiate("Connect");
+			state.client.negotiate("Connect", token);
 			Msg.out("Connected to " + state.client.getDescription());
 		}
 		catch (NumberFormatException e) {

@@ -96,18 +96,18 @@ public abstract class AbstractScriptTraceRmiLaunchOffer extends AbstractTraceRmi
 	}
 
 	protected void prepareSubprocess(List<String> commandLine, Map<String, String> env,
-			Map<String, ValStr<?>> args, SocketAddress address) {
+			Map<String, ValStr<?>> args, SocketAddress address, String token) {
 		ScriptAttributesParser.processArguments(commandLine, env, script, attrs.parameters(), args,
-			attrs.dependencies(), address);
+			attrs.dependencies(), address, token);
 	}
 
 	@Override
 	protected TraceRmiBackEnd launchBackEnd(TaskMonitor monitor,
 			Map<String, TerminalSession> sessions, Map<String, ValStr<?>> args,
-			SocketAddress address) throws Exception {
+			SocketAddress address, String token) throws Exception {
 		List<String> commandLine = new ArrayList<>();
 		Map<String, String> env = new HashMap<>(System.getenv());
-		prepareSubprocess(commandLine, env, args, address);
+		prepareSubprocess(commandLine, env, args, address, token);
 		if (program != null) {
 			LaunchParameter<?> imageParameter = imageParameter();
 			if (imageParameter != null) {

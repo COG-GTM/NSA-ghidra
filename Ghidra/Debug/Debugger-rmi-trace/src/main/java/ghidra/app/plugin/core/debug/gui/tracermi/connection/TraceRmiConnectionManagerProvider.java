@@ -384,7 +384,9 @@ public class TraceRmiConnectionManagerProvider extends ComponentProviderAdapter 
 			traceRmiService.startServer();
 			if (consoleService != null) {
 				consoleService.log(DebuggerResources.ICON_CONNECTION,
-					"TraceRmi Server listening at " + traceRmiService.getServerAddress());
+					"TraceRmi Server listening at " + traceRmiService.getServerAddress() +
+						". Back ends must set GHIDRA_TRACE_RMI_TOKEN=" +
+						traceRmiService.getServerToken() + " to connect.");
 			}
 		}
 		catch (Exception e) {
@@ -417,6 +419,12 @@ public class TraceRmiConnectionManagerProvider extends ComponentProviderAdapter 
 			// TODO: Progress entry
 			try {
 				TraceRmiAcceptor acceptor = traceRmiService.acceptOne(sockaddr);
+				if (consoleService != null) {
+					consoleService.log(DebuggerResources.ICON_CONNECTION,
+						"TraceRmi accepting one connection at " + acceptor.getAddress() +
+							". The back end must set GHIDRA_TRACE_RMI_TOKEN=" +
+							acceptor.getToken() + " to connect.");
+				}
 				acceptor.accept();
 			}
 			catch (CancelledException e) {

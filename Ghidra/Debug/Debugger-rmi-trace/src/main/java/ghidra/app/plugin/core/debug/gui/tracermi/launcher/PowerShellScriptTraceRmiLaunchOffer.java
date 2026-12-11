@@ -76,8 +76,8 @@ public class PowerShellScriptTraceRmiLaunchOffer extends AbstractScriptTraceRmiL
 
 	@Override
 	protected void prepareSubprocess(List<String> commandLine, Map<String, String> env,
-			Map<String, ValStr<?>> args, SocketAddress address) {
-		super.prepareSubprocess(commandLine, env, args, address);
+			Map<String, ValStr<?>> args, SocketAddress address, String token) {
+		super.prepareSubprocess(commandLine, env, args, address, token);
 		commandLine.addAll(0, List.of("powershell", "-File"));
 	}
 }

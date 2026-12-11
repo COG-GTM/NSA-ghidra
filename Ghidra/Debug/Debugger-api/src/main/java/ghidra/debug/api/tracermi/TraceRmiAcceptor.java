@@ -53,6 +53,18 @@ public interface TraceRmiAcceptor {
 	SocketAddress getAddress();
 
 	/**
+	 * Get the token the back end must present when it connects
+	 * 
+	 * <p>
+	 * The token is a secret unique to this acceptor. A connection that does not present it during
+	 * negotiation is rejected. Launchers pass it to the back end in the
+	 * {@code GHIDRA_TRACE_RMI_TOKEN} environment variable.
+	 * 
+	 * @return the token
+	 */
+	String getToken();
+
+	/**
 	 * Set the timeout
 	 * 
 	 * @param millis the number of milliseconds after which an {@link #accept()} will time out.
