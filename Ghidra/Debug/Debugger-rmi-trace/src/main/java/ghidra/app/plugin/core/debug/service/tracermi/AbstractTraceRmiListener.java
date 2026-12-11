@@ -20,6 +20,8 @@ import java.net.*;
 import java.security.SecureRandom;
 import java.util.HexFormat;
 
+import org.apache.commons.lang3.StringUtils;
+
 import ghidra.debug.api.tracermi.TraceRmiAcceptor;
 import ghidra.debug.api.tracermi.TraceRmiError;
 import ghidra.debug.api.tracermi.TraceRmiServiceListener.ConnectMode;
@@ -106,8 +108,9 @@ public abstract class AbstractTraceRmiListener {
 			}
 			catch (RuntimeException | IOException e) {
 				// Whatever an unauthenticated peer provokes must not stop the listener
-				Msg.warn(this,
-					"Rejected Trace RMI connection from " + remote + ": " + e.getMessage());
+				// The message may quote the peer's request, so bound what reaches the log
+				Msg.warn(this, "Rejected Trace RMI connection from " + remote + ": " +
+					StringUtils.abbreviate(e.getMessage(), 200));
 				continue;
 			}
 			handler.start();
