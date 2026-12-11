@@ -622,10 +622,12 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 
 	private void recordTrapFlagFinding(Instruction insn) {
 		// Walk back up to 8 instructions from POPF/POPFD/POPFQ looking for a
-		// matching PUSHF/PUSHFD/PUSHFQ and an instruction that sets the Trap
-		// Flag (bit 8 = 0x100) via OR ..., 0x100 or BTS ..., 8.
+		// matching PUSHF/PUSHFD/PUSHFQ and an OR/BTS that sets the Trap Flag
+		// (bit 8 = 0x100) on either [sp/esp/rsp] or a register pushed right
+		// before POPF*.
 		boolean foundPushf = false;
 		boolean setsTrapFlag = false;
+		String pushedReg = null;
 		Instruction cursor = insn.getPrevious();
 		for (int i = 0; cursor != null && i < 8; i++) {
 			String m = cursor.getMnemonicString();
@@ -639,14 +641,33 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 						|| "RET".equals(mu) || "CALL".equals(mu)) {
 					break;
 				}
-				if ("OR".equals(mu) || "BTS".equals(mu)) {
-					for (int opi = 0; opi < cursor.getNumOperands(); opi++) {
-						for (Object o : cursor.getOpObjects(opi)) {
+				if ("PUSH".equals(mu) && pushedReg == null && cursor.getNumOperands() >= 1) {
+					Object[] op0 = cursor.getOpObjects(0);
+					if (op0.length == 1 && op0[0] instanceof Register) {
+						pushedReg = ((Register) op0[0]).getName().toUpperCase();
+					}
+				}
+				if (("OR".equals(mu) || "BTS".equals(mu)) && cursor.getNumOperands() >= 2) {
+					boolean targetsFlags = false;
+					Object[] dstObjs = cursor.getOpObjects(0);
+					for (Object o : dstObjs) {
+						if (o instanceof Register) {
+							String rname = ((Register) o).getName().toUpperCase();
+							if ("SP".equals(rname) || "ESP".equals(rname) || "RSP".equals(rname)
+									|| (pushedReg != null && pushedReg.equals(rname))) {
+								targetsFlags = true;
+								break;
+							}
+						}
+					}
+					if (targetsFlags) {
+						for (Object o : cursor.getOpObjects(1)) {
 							if (o instanceof Scalar) {
 								long val = ((Scalar) o).getUnsignedValue();
 								if (("OR".equals(mu) && (val & 0x100L) != 0)
 										|| ("BTS".equals(mu) && val == 8L)) {
 									setsTrapFlag = true;
+									break;
 								}
 							}
 						}
