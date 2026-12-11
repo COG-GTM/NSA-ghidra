@@ -774,8 +774,7 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 		String fname = f.getName();
 		fname = fname.substring(0, fname.length() - PROPERTY_EXT.length());
 		boolean badFile = true;
-		int len = fname.length();
-		if (len >= 8 && len <= 16) {
+		if (isValidStorageName(fname)) {
 			try {
 				Integer.parseInt(fname, 16);
 				badFile = false;

@@ -289,6 +289,29 @@ public class IndexedLocalFileSystemTest extends AbstractLocalFileSystemTest {
 		assertNull(fs.getItem("/", "legacyIDItem").getFileID());
 	}
 
+	@Test
+	public void testRebuildRejectsNonHexPropertyFileWithoutReplacingIndex() throws Exception {
+		createNormalTextItem("existingItem");
+		fs.dispose();
+
+		File indexFile = new File(projectDir, IndexedLocalFileSystem.INDEX_FILE);
+		byte[] originalIndex = Files.readAllBytes(indexFile.toPath());
+		File[] storageDirectories = projectDir.listFiles(File::isDirectory);
+		assertNotNull(storageDirectories);
+		assertTrue(storageDirectories.length > 0);
+		File storageDir = storageDirectories[0];
+		new IndexedPropertyFile(storageDir, "-1234567", "/", "invalidItem").writeState();
+
+		try {
+			IndexedV1LocalFileSystem.rebuild(projectDir);
+			fail("Expected invalid property file name to be rejected");
+		}
+		catch (IndexedLocalFileSystem.IndexReadException e) {
+			// expected
+		}
+		assertArrayEquals(originalIndex, Files.readAllBytes(indexFile.toPath()));
+	}
+
 	private void createNormalTextItem(String name) throws Exception {
 		fs.createTextDataItem("/", name, FileIDFactory.createFileID(), "text", "contents", null,
 			"test");
