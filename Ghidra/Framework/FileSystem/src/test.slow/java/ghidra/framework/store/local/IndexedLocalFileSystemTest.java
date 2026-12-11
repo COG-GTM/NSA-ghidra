@@ -253,6 +253,42 @@ public class IndexedLocalFileSystemTest extends AbstractLocalFileSystemTest {
 		assertTrue(fs.folderExists("/a/emptyFolder"));
 	}
 
+	@Test
+	public void testInvalidFileIDFromIndexDoesNotForceRebuild() throws Exception {
+		fs.createFolder("/", "emptyFolder");
+		createNormalTextItem("legacyIDItem");
+		fs.dispose();
+
+		File indexFile = new File(projectDir, IndexedLocalFileSystem.INDEX_FILE);
+		List<String> lines = Files.readAllLines(indexFile.toPath(), StandardCharsets.UTF_8);
+		boolean updated = false;
+		for (int i = 0; i < lines.size(); i++) {
+			String line = lines.get(i);
+			if (!line.startsWith(IndexedLocalFileSystem.INDEX_ITEM_INDENT)) {
+				continue;
+			}
+			String entry = line.substring(IndexedLocalFileSystem.INDEX_ITEM_INDENT.length());
+			int storageSeparator = entry.indexOf(':');
+			int nameSeparator = entry.indexOf(':', storageSeparator + 1);
+			if (nameSeparator > 0 &&
+				"legacyIDItem".equals(entry.substring(storageSeparator + 1, nameSeparator))) {
+				lines.set(i, line.substring(0,
+					IndexedLocalFileSystem.INDEX_ITEM_INDENT.length() + nameSeparator + 1) +
+					"analysis_42");
+				updated = true;
+				break;
+			}
+		}
+		assertTrue(updated);
+		replaceDigest(lines, LEGACY_EMPTY_MD5);
+		Files.write(indexFile.toPath(), lines, StandardCharsets.UTF_8);
+
+		reopenFileSystem();
+		assertTrue(fs.folderExists("/emptyFolder"));
+		assertNotNull(fs.getItem("/", "legacyIDItem"));
+		assertNull(fs.getItem("/", "legacyIDItem").getFileID());
+	}
+
 	private void createNormalTextItem(String name) throws Exception {
 		fs.createTextDataItem("/", name, FileIDFactory.createFileID(), "text", "contents", null,
 			"test");

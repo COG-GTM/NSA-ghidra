@@ -1651,11 +1651,7 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 			newParent.items.put(newName, item);
 		}
 
-		private void replayFileIdSet(String path, String fileId)
-				throws NotFoundException, IOException {
-			if (!isValidFileID(fileId)) {
-				throw new IOException("Invalid file ID");
-			}
+		private void replayFileIdSet(String path, String fileId) throws NotFoundException {
 			int index = path.lastIndexOf(SEPARATOR);
 			String name = path.substring(index + 1);
 			String parentPath = index == 0 ? SEPARATOR : path.substring(0, index);

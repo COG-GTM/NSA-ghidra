@@ -90,8 +90,7 @@ public class IndexedV1LocalFileSystem extends IndexedLocalFileSystem {
 			fileId = name.substring(index + 1);
 			name = name.substring(0, index);
 		}
-		if (!isValidStorageName(storageName) ||
-			(fileId != null && !isValidFileID(fileId))) {
+		if (!isValidStorageName(storageName)) {
 			return null;
 		}
 		return new Item(parent, name, fileId, storageName);
