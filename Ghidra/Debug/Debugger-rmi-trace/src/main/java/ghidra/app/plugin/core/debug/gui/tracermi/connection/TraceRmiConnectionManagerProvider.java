@@ -31,7 +31,7 @@ import docking.ActionContext;
 import docking.WindowPosition;
 import docking.action.DockingAction;
 import docking.action.builder.ActionBuilder;
-import docking.widgets.OkDialog;
+import docking.widgets.dialogs.MultiLineMessageDialog;
 import docking.widgets.tree.*;
 import ghidra.app.plugin.core.debug.DebuggerPluginPackage;
 import ghidra.app.plugin.core.debug.gui.DebuggerResources;
@@ -378,12 +378,17 @@ public class TraceRmiConnectionManagerProvider extends ComponentProviderAdapter 
 	/**
 	 * Show the user a listener's token, which a manually started back end cannot connect without
 	 */
-	private void showToken(String message) {
+	private void showToken(String listening, String instruction, String token) {
+		String assignment = "GHIDRA_TRACE_RMI_TOKEN=" + token;
 		if (consoleService != null) {
-			consoleService.log(DebuggerResources.ICON_CONNECTION, message);
+			consoleService.log(DebuggerResources.ICON_CONNECTION,
+				listening + ". " + instruction + " " + assignment + " to connect.");
 			return;
 		}
-		Swing.runLater(() -> OkDialog.showInfo("Trace RMI", message));
+		// The token goes in the text area, where it can be selected and is not cut off
+		Swing.runLater(() -> MultiLineMessageDialog.showMessageDialog(getComponent(),
+			"Trace RMI", listening + ". " + instruction + ":", assignment,
+			MultiLineMessageDialog.INFORMATION_MESSAGE));
 	}
 
 	private void doActionStartServerActivated(ActionContext __) {
@@ -395,9 +400,8 @@ public class TraceRmiConnectionManagerProvider extends ComponentProviderAdapter 
 		try {
 			traceRmiService.setServerAddress(sockaddr);
 			traceRmiService.startServer();
-			showToken("TraceRmi Server listening at " + traceRmiService.getServerAddress() +
-				". Back ends must set GHIDRA_TRACE_RMI_TOKEN=" +
-				traceRmiService.getServerToken() + " to connect.");
+			showToken("TraceRmi Server listening at " + traceRmiService.getServerAddress(),
+				"Back ends must set", traceRmiService.getServerToken());
 		}
 		catch (Exception e) {
 			Msg.error(this, "Could not start TraceRmi server: " + e);
@@ -429,9 +433,8 @@ public class TraceRmiConnectionManagerProvider extends ComponentProviderAdapter 
 			// TODO: Progress entry
 			try {
 				TraceRmiAcceptor acceptor = traceRmiService.acceptOne(sockaddr);
-				showToken("TraceRmi accepting one connection at " + acceptor.getAddress() +
-					". The back end must set GHIDRA_TRACE_RMI_TOKEN=" + acceptor.getToken() +
-					" to connect.");
+				showToken("TraceRmi accepting one connection at " + acceptor.getAddress(),
+					"The back end must set", acceptor.getToken());
 				acceptor.accept();
 			}
 			catch (CancelledException e) {
