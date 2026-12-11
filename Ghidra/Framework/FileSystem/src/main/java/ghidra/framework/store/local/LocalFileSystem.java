@@ -450,6 +450,7 @@ public abstract class LocalFileSystem implements FileSystem {
 
 		testValidName(parentPath, true);
 		testValidName(name, false);
+		testValidFileID(fileID);
 
 		ItemStorage itemStorage = allocateItemStorage(parentPath, name);
 		LocalDatabaseItem item = null;
@@ -476,6 +477,7 @@ public abstract class LocalFileSystem implements FileSystem {
 
 		testValidName(parentPath, true);
 		testValidName(name, false);
+		testValidFileID(fileID);
 
 		String hiddenName = HIDDEN_ITEM_PREFIX + name;
 
@@ -505,6 +507,7 @@ public abstract class LocalFileSystem implements FileSystem {
 
 		testValidName(parentPath, true);
 		testValidName(name, false);
+		testValidFileID(fileID);
 
 		ItemStorage itemStorage = allocateItemStorage(parentPath, name);
 		LocalManagedBufferFile bufferFile = null;
@@ -565,6 +568,7 @@ public abstract class LocalFileSystem implements FileSystem {
 
 		testValidName(parentPath, true);
 		testValidName(name, false);
+		testValidFileID(fileID);
 
 		ItemStorage itemStorage = allocateItemStorage(parentPath, name);
 		LocalTextDataItem linkFile = null;
@@ -772,6 +776,26 @@ public abstract class LocalFileSystem implements FileSystem {
 				throw new InvalidNameException(
 					name + " contains an invalid character: \'" + c + "\'");
 			}
+		}
+	}
+
+	/**
+	 * Validate a file ID.
+	 * @param fileID file ID
+	 * @return true if the file ID is valid
+	 */
+	public static boolean isValidFileID(String fileID) {
+		return fileID != null && fileID.matches("[A-Za-z0-9-]{1,128}");
+	}
+
+	/**
+	 * Test that a file ID is valid.
+	 * @param fileID file ID
+	 * @throws IOException if the file ID is invalid
+	 */
+	public static void testValidFileID(String fileID) throws IOException {
+		if (fileID != null && !isValidFileID(fileID)) {
+			throw new IOException("Invalid file ID");
 		}
 	}
 

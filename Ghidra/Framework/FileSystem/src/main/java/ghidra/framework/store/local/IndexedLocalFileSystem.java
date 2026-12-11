@@ -16,6 +16,7 @@
 package ghidra.framework.store.local;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
@@ -61,6 +62,8 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 	private static final String INDEX_VERSION_PREFIX = "VERSION=";
 
 	private static final String MD5_PREFIX = "MD5:";
+	// Indexes written before the digest fix always carry the MD5 of empty input.
+	private static final String LEGACY_EMPTY_MD5 = "d41d8cd98f00b204e9800998ecf8427e";
 	private static final String NEXT_FILE_INDEX_ID_PREFIX = "NEXT-ID:";
 
 	protected static final String INDEX_ITEM_INDENT = "  ";
@@ -250,6 +253,9 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 	 * @return
 	 */
 	private File getStorageDir(String storageName) {
+		if (!isValidStorageName(storageName)) {
+			throw new IllegalArgumentException("Invalid item storage name");
+		}
 		// storage dir uses 3rd and 2nd hex digits to form name
 		int len = storageName.length(); // should be 8
 		File dir = new File(root, storageName.substring(len - 3, len - 1));
@@ -257,6 +263,20 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 			dir.mkdir();
 		}
 		return dir;
+	}
+
+	static boolean isValidStorageName(String storageName) {
+		if (storageName == null || storageName.length() < 8 || storageName.length() > 16) {
+			return false;
+		}
+		for (int i = 0; i < storageName.length(); i++) {
+			char c = storageName.charAt(i);
+			if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+				(c >= 'A' && c <= 'F'))) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -357,7 +377,7 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 	}
 
 	void digest(String str, MessageDigest messageDigest) {
-		messageDigest.digest(str.getBytes());
+		messageDigest.update(str.getBytes(StandardCharsets.UTF_8));
 	}
 
 	private void writeIndexFolder(PrintWriter indexWriter, Folder folder,
@@ -500,6 +520,7 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 				new BufferedInputStream(new FileInputStream(indexFile)), "UTF8"));
 			String line = indexReader.readLine();
 			if (checkIndexVersion(line)) {
+				digest(line, messageDigest);
 				// version line consumed - read next line - Version-0 lacked VERSION line
 				line = indexReader.readLine();
 			}
@@ -558,7 +579,8 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 		}
 
 		String md5Digest = NumericUtilities.convertBytesToString(messageDigest.digest());
-		if (md5Str == null || !md5Str.equals(md5Digest)) {
+		if (md5Str == null ||
+			(!md5Str.equals(md5Digest) && !md5Str.equals(LEGACY_EMPTY_MD5))) {
 			throw new IndexReadException("Invalid Filesystem Index (MD5): " + indexFile);
 		}
 	}
@@ -570,6 +592,9 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 		}
 		String storageName = entry.substring(0, index);
 		String name = entry.substring(index + 1);
+		if (!isValidStorageName(storageName)) {
+			return null;
+		}
 		return new Item(parent, name, storageName);
 	}
 
@@ -601,6 +626,13 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 	private void rebuildDirectoryIndex(File dir) throws IOException {
 		for (File f : dir.listFiles()) {
 			if (f.isFile() && f.getName().endsWith(PROPERTY_EXT)) {
+				String fileName = f.getName();
+				String storageName = fileName.substring(0,
+					fileName.length() - PROPERTY_EXT.length());
+				if (!isValidStorageName(storageName)) {
+					logRebuildError("Invalid item property file name: " + f);
+					continue;
+				}
 				try {
 					if (!addFileToIndex(new IndexedPropertyFile(f))) {
 						logRebuildError("Invalid item property file: " + f);
@@ -749,8 +781,7 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 		String fname = f.getName();
 		fname = fname.substring(0, fname.length() - PROPERTY_EXT.length());
 		boolean badFile = true;
-		int len = fname.length();
-		if (len >= 8 && len <= 16) {
+		if (isValidStorageName(fname)) {
 			try {
 				Integer.parseInt(fname, 16);
 				badFile = false;
@@ -1375,6 +1406,10 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 		}
 
 		void setFileID(String newFileId) {
+			if (newFileId != null && !isValidFileID(newFileId)) {
+				Msg.warn(this, "Ignoring invalid file ID for " + getPathname());
+				newFileId = null;
+			}
 			if (fileId != null) {
 				unmapFileID(fileId);
 			}
@@ -1577,6 +1612,9 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 
 		private void replayItemAdd(String storageName, String itemPath)
 				throws NotFoundException, BadStorageNameException, DuplicateFileException {
+			if (!isValidStorageName(storageName)) {
+				throw new BadStorageNameException(storageName);
+			}
 			int index = itemPath.lastIndexOf(SEPARATOR);
 			String name = itemPath.substring(index + 1);
 			String parentPath = index == 0 ? SEPARATOR : itemPath.substring(0, index);
