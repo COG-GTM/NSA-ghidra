@@ -421,7 +421,9 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 					break;
 
 				case "INT":
-					recordIntInterruptFinding(insn);
+					if (isX86) {
+						recordIntInterruptFinding(insn);
+					}
 					break;
 
 				case "SIDT":
