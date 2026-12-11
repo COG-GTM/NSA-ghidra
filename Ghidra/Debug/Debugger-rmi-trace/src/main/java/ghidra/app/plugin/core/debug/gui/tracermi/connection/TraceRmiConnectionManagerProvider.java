@@ -385,9 +385,10 @@ public class TraceRmiConnectionManagerProvider extends ComponentProviderAdapter 
 				listening + ". " + instruction + " " + assignment + " to connect.");
 			return;
 		}
-		// The token goes in the text area, where it can be selected and is not cut off
+		// The HTML text pane wraps, so the token is not cut off, and its text can be selected
 		Swing.runLater(() -> MultiLineMessageDialog.showMessageDialog(getComponent(),
-			"Trace RMI", listening + ". " + instruction + ":", assignment,
+			"Trace RMI", null,
+			"<html>" + listening + ". " + instruction + ":<br><br>" + assignment,
 			MultiLineMessageDialog.INFORMATION_MESSAGE));
 	}
 
