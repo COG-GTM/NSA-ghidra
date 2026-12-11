@@ -20,18 +20,27 @@ The script is a single Java file plus a synthetic test fixture, all under
 | AntiDebug | `IsDebuggerPresent` | Symbol references (incl. IAT indirection). |
 | AntiDebug | `CheckRemoteDebuggerPresent` | Symbol references. |
 | AntiDebug | `NtQueryInformationProcess` / `ZwQueryInformationProcess` | Symbol references. |
+| AntiDebug | `NtQuerySystemInformation` / `ZwQuerySystemInformation` (`SystemKernelDebuggerInformation`) | Symbol references. |
 | AntiDebug | `NtSetInformationThread` / `ZwSetInformationThread` (`ThreadHideFromDebugger`) | Symbol references. |
+| AntiDebug | `NtClose` / `ZwClose` (invalid-handle exception probe) | Symbol references. |
+| AntiDebug | `NtQueryObject` / `ZwQueryObject` (`DebugObject` enumeration) | Symbol references. |
 | AntiDebug | `OutputDebugStringA` / `OutputDebugStringW` debugger probe | Symbol references. |
+| AntiDebug | `FindWindowA` / `FindWindowW` debugger window-class probe | Symbol references. |
+| AntiDebug | `GetTickCount` / `GetTickCount64` / `QueryPerformanceCounter` timing checks | Symbol references. |
+| AntiDebug | `BlockInput` anti-debug interference | Symbol references. |
 | AntiDebug | Manual SEH / VEH (`AddVectoredExceptionHandler`, `SetUnhandledExceptionFilter`) | Symbol references. |
-| AntiDebug | PEB / NtGlobalFlag access via `fs:[0x30]` (x86), `gs:[0x60]` (x64), TEB self at `fs:[0x18]` / `gs:[0x30]` | Operand text + offset. |
+| AntiDebug | PEB / TEB / SEH access via `fs:[0x00]`, `fs:[0x18]`, `fs:[0x20]`, `fs:[0x30]`, `fs:[0x34]`, `fs:[0x60]` (x86) and `gs:[0x30]`, `gs:[0x40]`, `gs:[0x60]`, `gs:[0x68]` (x64) | Operand text + offset. |
 | AntiDebug | RDTSC / RDTSCP timing checks | Mnemonic match. |
 | AntiDebug | CPUID timing / feature probe | Mnemonic match. |
 | AntiDebug | INT 3 anchor (single `0xCC`) | Mnemonic match. |
 | AntiDebug | INT 3 (`0xCC`) scan loop | `cmp ?, 0xCC` pattern. |
+| AntiDebug | INT 2D (`0xCD 0x2D`) kernel debugger service trap | `INT` mnemonic with `0x2D` scalar operand. |
+| AntiDebug | Trap-flag `PUSHF`/`POPF` manipulation | `POPF`/`POPFD`/`POPFQ` with backwards window for `PUSHF*` + `OR ..., 0x100` (or `BTS ..., 8`). |
 | AntiVM | CPUID hypervisor leaf `0x40000000` brand-string probe | `mov eax, 0x40000000` followed by `cpuid` (within 4 instructions). |
 | AntiVM | VMware backdoor `IN` / `OUT` against port `0x5658` ('VX') with `'VMXh'` magic | Mnemonic + small backwards window for `mov dx, 0x5658` / `mov eax, 0x564D5868`. |
-| AntiVM | Hypervisor brand strings (`KVMKVMKVM`, `Microsoft Hv`, `VMwareVMware`, `XenVMMXenVMM`, `prl hyperv  `, `VBoxVBoxVBox`) | Defined-data string scan + reference walk. |
-| AntiVM | Anti-VM artefact strings (`VMware`, `VirtualBox`, `QEMU`, `Xen`, `Parallels`, `Sandboxie`) | Defined-data string scan + reference walk. |
+| AntiVM | Descriptor-table / system-register checks (`SIDT`, `SGDT`, `SLDT`, `STR`, `SMSW`) | Mnemonic match (Red Pill / No Pill / ScoopyNG / CR0). |
+| AntiVM | Hypervisor brand strings (`KVMKVMKVM`, `Microsoft Hv`, `VMwareVMware`, `XenVMMXenVMM`, `prl hyperv  `, `VBoxVBoxVBox`, `TCGTCGTCGTCG`, `bhyve bhyve`) | Defined-data string scan + byte scan + reference walk. |
+| AntiVM | Anti-VM / anti-debug artefact strings (`VMware`, `VirtualBox`, `QEMU`, `Xen`, `Parallels`, `Sandboxie`, `Hyper-V`, `VirtualPC`, `bochs`, `wine`, `\\.\SICE`, `\\.\NTICE`) | Defined-data string scan + byte scan + reference walk. |
 
 For every finding the script:
 
@@ -82,7 +91,7 @@ support/analyzeHeadless <project_dir> <project_name> \
 ```
 
 The builder script has no third-party dependencies (Python 3 standard library
-only) and produces a deterministic 2 048-byte PE32 every time, so the
+only) and produces a deterministic 2 560-byte PE32 every time, so the
 `-import` path above is stable across runs and machines.
 
 The script throws an `AssertionError` if any required technique is missing,
@@ -103,7 +112,7 @@ python3 Ghidra/Features/Base/ghidra_scripts/AntiDebugAntiVMDetector_build_fixtur
 ```
 
 The builder uses only the Python 3 standard library and produces the same
-2 048-byte file every time. The fixture is **not** committed to the repository
+2 560-byte file every time. The fixture is **not** committed to the repository
 (per Ghidra's `CONTRIBUTING.md` policy on self-generated binaries) and is
 regenerated on demand.
 
@@ -111,16 +120,22 @@ The fixture exercises every detection branch in the script:
 
 - Calls (via the IAT) to `IsDebuggerPresent`, `CheckRemoteDebuggerPresent`,
   `NtQueryInformationProcess`, `NtSetInformationThread`, `OutputDebugStringA`,
-  `AddVectoredExceptionHandler`, and `SetUnhandledExceptionFilter`.
+  `AddVectoredExceptionHandler`, `SetUnhandledExceptionFilter`,
+  `NtQuerySystemInformation`, `FindWindowA`, `FindWindowW`, `NtClose`,
+  `GetTickCount`, `QueryPerformanceCounter`, `BlockInput`, and `NtQueryObject`.
 - An RDTSC / RDTSC pair with `sub eax, esi` between them.
 - `CPUID` with `EAX = 0x40000000` (hypervisor brand probe) and a generic
   leaf-1 `CPUID`.
-- A bare `INT 3` byte followed by an `INT 3` scan loop
-  (`cmp byte ptr [esi], 0xCC; je $+4`).
+- An `INT 3` scan loop (`cmp byte ptr [esi], 0xCC; je $+4`), an `INT 2D`
+  kernel debugger service trap, and a bare `INT 3` anchor.
+- Descriptor-table / system-register anti-VM instructions (`SIDT`, `SGDT`,
+  `SLDT`, `STR`, `SMSW`).
+- A trap-flag manipulation sequence (`pushfd; or dword ptr [esp], 0x100; popfd`).
 - The VMware backdoor sequence (`mov eax, 'VMXh'; mov dx, 0x5658; in/out`).
-- `mov eax, fs:[0x30]`, `mov eax, fs:[0x18]`, and `mov eax, fs:[0x60]`.
-- 12 anti-VM strings (six hypervisor brands plus six artefact names),
-  each referenced by code.
+- `mov eax, fs:[0x00]`, `fs:[0x30]`, `fs:[0x18]`, `fs:[0x20]`, `fs:[0x34]`,
+  and `fs:[0x60]`.
+- 20 anti-VM / anti-debug strings (eight hypervisor brands plus twelve artefact
+  names), each referenced by code.
 
 ## Walkthrough — what to expect on the fixture
 
@@ -136,17 +151,34 @@ fixture, the script console prints a checklist of detections:
 [+] OutputDebugString debugger probe: 1 (>= 1)
 [+] Manual VEH debugger detection: 1 (>= 1)
 [+] Manual SEH debugger detection: 1 (>= 1)
+[+] Native NtQuerySystemInformation: 1 (>= 1)
+[+] FindWindow debugger window probe: 2 (>= 2)
+[+] Native NtClose invalid-handle probe: 1 (>= 1)
+[+] GetTickCount timing check: 1 (>= 1)
+[+] QueryPerformanceCounter timing check: 1 (>= 1)
+[+] BlockInput anti-debug interference: 1 (>= 1)
+[+] Native NtQueryObject DebugObject probe: 1 (>= 1)
 [+] RDTSC timing check: 2 (>= 2)
 [+] CPUID hypervisor leaf 0x40000000: 1 (>= 1)
 [+] CPUID timing/feature probe: 1 (>= 1)
 [+] INT3 (0xCC) anchor: 1 (>= 1)
 [+] INT3 (0xCC) scan loop: 1 (>= 1)
+[+] INT 2D debugger check: 1 (>= 1)
+[+] SIDT (Red Pill) anti-VM check: 1 (>= 1)
+[+] SGDT anti-VM check: 1 (>= 1)
+[+] SLDT anti-VM check: 1 (>= 1)
+[+] STR (Store Task Register) anti-VM check: 1 (>= 1)
+[+] SMSW anti-VM check: 1 (>= 1)
+[+] Trap-flag PUSHF/POPF manipulation: 1 (>= 1)
 [+] VMware backdoor port IN: 1 (>= 1)
 [+] VMware backdoor port OUT: 1 (>= 1)
+[+] fs:[0x00] SEH chain access: 1 (>= 1)
 [+] fs:[0x30] PEB access: 1 (>= 1)
 [+] fs:[0x18] TEB self-pointer: 1 (>= 1)
+[+] fs:[0x20] TEB ClientId PID access: 1 (>= 1)
+[+] fs:[0x34] TEB LastErrorValue access: 1 (>= 1)
 [+] Hypervisor brand string 'KVMKVMKVM': ...
-... (one line per anti-VM string) ...
+... (one line per anti-VM / anti-debug string) ...
 [+] Self-test PASSED -- all required techniques detected.
 ```
 
