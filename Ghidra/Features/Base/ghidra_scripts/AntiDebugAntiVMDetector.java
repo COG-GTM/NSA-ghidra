@@ -966,11 +966,35 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 	private String matchNeedle(String haystack, Iterable<String> needles) {
 		String h = haystack.toLowerCase();
 		for (String n : needles) {
-			if (h.contains(n.toLowerCase())) {
+			String nl = n.toLowerCase();
+			if (nl.length() <= 4) {
+				if (containsWordBounded(h, nl)) {
+					return n;
+				}
+			}
+			else if (h.contains(nl)) {
 				return n;
 			}
 		}
 		return null;
+	}
+
+	private static boolean containsWordBounded(String haystack, String needle) {
+		int from = 0;
+		while (true) {
+			int idx = haystack.indexOf(needle, from);
+			if (idx < 0) {
+				return false;
+			}
+			boolean leftOk = (idx == 0) || !Character.isLetter(haystack.charAt(idx - 1));
+			int after = idx + needle.length();
+			boolean rightOk = (after >= haystack.length())
+				|| !Character.isLetter(haystack.charAt(after));
+			if (leftOk && rightOk) {
+				return true;
+			}
+			from = idx + 1;
+		}
 	}
 
 	// ------------------------------------------------------------------
