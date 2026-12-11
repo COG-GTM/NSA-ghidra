@@ -948,14 +948,18 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 				if (hit == null) {
 					break;
 				}
-				String technique = needles.get(n);
-				if (seen.get(technique).add(hit)) {
-					recordFinding(new Finding(
-						CAT_ANTIVM,
-						technique,
-						hit,
-						technique + " present in program data.",
-						technique));
+				boolean validHit = !"wine".equalsIgnoreCase(n)
+					|| isWordBoundedInMemory(mem, hit, pat.length);
+				if (validHit) {
+					String technique = needles.get(n);
+					if (seen.get(technique).add(hit)) {
+						recordFinding(new Finding(
+							CAT_ANTIVM,
+							technique,
+							hit,
+							technique + " present in program data.",
+							technique));
+					}
 				}
 				try {
 					cursor = hit.add(1);
@@ -971,7 +975,7 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		String h = haystack.toLowerCase();
 		for (String n : needles) {
 			String nl = n.toLowerCase();
-			if (nl.length() <= 4) {
+			if ("wine".equals(nl)) {
 				if (containsWordBounded(h, nl)) {
 					return n;
 				}
@@ -981,6 +985,35 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 			}
 		}
 		return null;
+	}
+
+	private static boolean isWordBoundedInMemory(
+			ghidra.program.model.mem.Memory mem, Address hit, int len) {
+		try {
+			Address prev = hit.subtract(1);
+			if (mem.contains(prev)) {
+				int b = mem.getByte(prev) & 0xFF;
+				if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')) {
+					return false;
+				}
+			}
+		}
+		catch (Exception ignored) {
+			// Start of address space or unreadable byte counts as a boundary.
+		}
+		try {
+			Address next = hit.add(len);
+			if (mem.contains(next)) {
+				int b = mem.getByte(next) & 0xFF;
+				if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')) {
+					return false;
+				}
+			}
+		}
+		catch (Exception ignored) {
+			// End of address space or unreadable byte counts as a boundary.
+		}
+		return true;
 	}
 
 	private static boolean containsWordBounded(String haystack, String needle) {
