@@ -627,7 +627,7 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		// before POPF*.
 		boolean foundPushf = false;
 		boolean setsTrapFlag = false;
-		String pushedReg = null;
+		Register pushedReg = null;
 		Instruction cursor = insn.getPrevious();
 		for (int i = 0; cursor != null && i < 8; i++) {
 			String m = cursor.getMnemonicString();
@@ -644,7 +644,7 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 				if ("PUSH".equals(mu) && pushedReg == null && cursor.getNumOperands() >= 1) {
 					Object[] op0 = cursor.getOpObjects(0);
 					if (op0.length == 1 && op0[0] instanceof Register) {
-						pushedReg = ((Register) op0[0]).getName().toUpperCase();
+						pushedReg = ((Register) op0[0]).getBaseRegister();
 					}
 				}
 				if (("OR".equals(mu) || "BTS".equals(mu)) && cursor.getNumOperands() >= 2) {
@@ -652,9 +652,11 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 					Object[] dstObjs = cursor.getOpObjects(0);
 					for (Object o : dstObjs) {
 						if (o instanceof Register) {
-							String rname = ((Register) o).getName().toUpperCase();
+							Register reg = (Register) o;
+							String rname = reg.getName().toUpperCase();
 							if ("SP".equals(rname) || "ESP".equals(rname) || "RSP".equals(rname)
-									|| (pushedReg != null && pushedReg.equals(rname))) {
+									|| (pushedReg != null
+										&& pushedReg.equals(reg.getBaseRegister()))) {
 								targetsFlags = true;
 								break;
 							}
