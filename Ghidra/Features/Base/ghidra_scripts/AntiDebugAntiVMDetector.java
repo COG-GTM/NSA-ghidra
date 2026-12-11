@@ -379,6 +379,8 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 	// ------------------------------------------------------------------
 
 	private void scanInstructionPatterns() throws Exception {
+		boolean isX86 = "x86".equalsIgnoreCase(
+			currentProgram.getLanguage().getProcessor().toString());
 		Listing listing = currentProgram.getListing();
 		InstructionIterator it = listing.getInstructions(true);
 		while (it.hasNext()) {
@@ -456,14 +458,16 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 					break;
 
 				case "STR":
-					recordFinding(new Finding(
-						CAT_ANTIVM,
-						"STR (Store Task Register) anti-VM check",
-						insn.getMinAddress(),
-						"STR stores the Task Register selector -- compared "
-							+ "against known VMware/VirtualPC selector values "
-							+ "to detect a VM.",
-						"STR anti-VM check"));
+					if (isX86) {
+						recordFinding(new Finding(
+							CAT_ANTIVM,
+							"STR (Store Task Register) anti-VM check",
+							insn.getMinAddress(),
+							"STR stores the Task Register selector -- compared "
+								+ "against known VMware/VirtualPC selector values "
+								+ "to detect a VM.",
+							"STR anti-VM check"));
+					}
 					break;
 
 				case "SMSW":
