@@ -92,6 +92,8 @@ compute-ssh-args() {
 	sshargs+=("$OPT_SSH_PATH")
 	sshargs+=(-t)
 	if [ "$forward" == "true" ]; then
+		# Without the forward, the remote port belongs to someone else, who would get the token
+		sshargs+=(-o ExitOnForwardFailure=yes)
 		sshargs+=("-R$OPT_REMOTE_PORT:$GHIDRA_TRACE_RMI_ADDR")
 	fi
 	if [ -n "$OPT_EXTRA_SSH_ARGS" ]; then
