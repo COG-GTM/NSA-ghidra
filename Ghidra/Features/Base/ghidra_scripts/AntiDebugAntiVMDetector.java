@@ -95,6 +95,7 @@ import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
+import ghidra.util.exception.CancelledException;
 
 public class AntiDebugAntiVMDetector extends GhidraScript {
 
@@ -407,7 +408,7 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		}
 	}
 
-	private void recordPebFieldFinding(Instruction insn, int pointerSize) {
+	private void recordPebFieldFinding(Instruction insn, int pointerSize) throws CancelledException {
 		for (int i = 0; i < insn.getNumOperands(); i++) {
 			Object[] objects = insn.getOpObjects(i);
 			if (objects.length != 2 || !(objects[0] instanceof Register base) ||
@@ -442,10 +443,13 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 		}
 	}
 
-	private boolean followsPebLoad(Instruction insn, Register base, int pointerSize) {
+	private boolean followsPebLoad(Instruction insn, Register base, int pointerSize)
+			throws CancelledException {
 		String source = pointerSize == 4 ? "fs:[0x30]" : "gs:[0x60]";
 		for (int i = 0; i < 4; i++) {
-			for (Reference ref : getReferencesTo(insn.getMinAddress())) {
+			Reference[] refs = getReferencesTo(insn.getMinAddress());
+			monitor.checkCancelled();
+			for (Reference ref : refs) {
 				if (ref.getReferenceType().isJump() || ref.getReferenceType().isCall()) {
 					return false;
 				}
