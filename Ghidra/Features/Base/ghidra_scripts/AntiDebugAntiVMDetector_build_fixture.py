@@ -276,14 +276,17 @@ def build_text(iat_slots, string_rvas, x64):
     code.extend(b"\xEF")                 # out dx, eax (also detected)
 
     # ---- PEB field reads and TEB self-pointer accesses ----
+    skip_being_debugged = b"\x75\x04"  # jnz over the four-byte movzx
     if x64:
         peb_load = b"\x65\x48\x8B\x04\x25\x60\x00\x00\x00"  # mov rax, gs:[0x60]
-        code.extend(peb_load + b"\x0F\xB6\x40\x02")  # movzx eax, byte ptr [rax+0x02]
+        code.extend(peb_load + skip_being_debugged)
+        code.extend(b"\x0F\xB6\x40\x02")  # movzx eax, byte ptr [rax+0x02]
         code.extend(peb_load + b"\x8B\x80\xBC\x00\x00\x00")  # mov eax, [rax+0xBC]
         code.extend(b"\x65\x48\x8B\x04\x25\x30\x00\x00\x00")  # mov rax, gs:[0x30]
     else:
         peb_load = b"\x64\xA1\x30\x00\x00\x00"  # mov eax, fs:[0x30]
-        code.extend(peb_load + b"\x0F\xB6\x40\x02")  # movzx eax, byte ptr [eax+0x02]
+        code.extend(peb_load + skip_being_debugged)
+        code.extend(b"\x0F\xB6\x40\x02")  # movzx eax, byte ptr [eax+0x02]
         code.extend(peb_load + b"\x8B\x40\x68")  # mov eax, [eax+0x68]
         code.extend(b"\x64\xA1\x18\x00\x00\x00")  # mov eax, fs:[0x18] (TEB self)
         code.extend(b"\x64\xA1\x60\x00\x00\x00")  # mov eax, fs:[0x60] (also seen)
