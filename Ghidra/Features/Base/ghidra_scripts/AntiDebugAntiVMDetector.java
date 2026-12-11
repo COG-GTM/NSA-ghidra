@@ -451,7 +451,7 @@ public class AntiDebugAntiVMDetector extends GhidraScript {
 				}
 			}
 			Instruction prev = insn.getPrevious();
-			if (prev == null || !prev.isFallthrough() ||
+			if (prev == null || prev.getFlowType().isCall() ||
 				!insn.getMinAddress().equals(prev.getFallThrough())) {
 				return false;
 			}
