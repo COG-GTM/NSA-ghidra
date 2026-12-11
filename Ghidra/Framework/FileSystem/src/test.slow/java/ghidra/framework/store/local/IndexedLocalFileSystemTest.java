@@ -256,30 +256,18 @@ public class IndexedLocalFileSystemTest extends AbstractLocalFileSystemTest {
 	@Test
 	public void testInvalidFileIDFromIndexDoesNotForceRebuild() throws Exception {
 		fs.createFolder("/", "emptyFolder");
-		createNormalTextItem("legacyIDItem");
+		fs.createTextDataItem("/", "legacyIDItem", null, "text", "contents", null, "test");
 		fs.dispose();
 
 		File indexFile = new File(projectDir, IndexedLocalFileSystem.INDEX_FILE);
 		List<String> lines = Files.readAllLines(indexFile.toPath(), StandardCharsets.UTF_8);
-		boolean updated = false;
-		for (int i = 0; i < lines.size(); i++) {
-			String line = lines.get(i);
-			if (!line.startsWith(IndexedLocalFileSystem.INDEX_ITEM_INDENT)) {
-				continue;
-			}
-			String entry = line.substring(IndexedLocalFileSystem.INDEX_ITEM_INDENT.length());
-			int storageSeparator = entry.indexOf(':');
-			int nameSeparator = entry.indexOf(':', storageSeparator + 1);
-			if (nameSeparator > 0 &&
-				"legacyIDItem".equals(entry.substring(storageSeparator + 1, nameSeparator))) {
-				lines.set(i, line.substring(0,
-					IndexedLocalFileSystem.INDEX_ITEM_INDENT.length() + nameSeparator + 1) +
-					"analysis_42");
-				updated = true;
-				break;
-			}
-		}
-		assertTrue(updated);
+		int itemLineIndex = findIndexItemLineIndex(lines, "legacyIDItem");
+		String line = lines.get(itemLineIndex);
+		String entry = line.substring(IndexedLocalFileSystem.INDEX_ITEM_INDENT.length());
+		int storageSeparator = entry.indexOf(':');
+		lines.set(itemLineIndex, line.substring(0,
+			IndexedLocalFileSystem.INDEX_ITEM_INDENT.length() + storageSeparator + 1) +
+			"legacyIDItem:analysis_42");
 		replaceDigest(lines, LEGACY_EMPTY_MD5);
 		Files.write(indexFile.toPath(), lines, StandardCharsets.UTF_8);
 
@@ -296,10 +284,14 @@ public class IndexedLocalFileSystemTest extends AbstractLocalFileSystemTest {
 
 		File indexFile = new File(projectDir, IndexedLocalFileSystem.INDEX_FILE);
 		byte[] originalIndex = Files.readAllBytes(indexFile.toPath());
-		File[] storageDirectories = projectDir.listFiles(File::isDirectory);
-		assertNotNull(storageDirectories);
-		assertTrue(storageDirectories.length > 0);
-		File storageDir = storageDirectories[0];
+		List<String> lines = Files.readAllLines(indexFile.toPath(), StandardCharsets.UTF_8);
+		String entry = lines.get(findIndexItemLineIndex(lines, "existingItem"))
+				.substring(IndexedLocalFileSystem.INDEX_ITEM_INDENT.length());
+		int storageSeparator = entry.indexOf(':');
+		String storageName = entry.substring(0, storageSeparator);
+		File storageDir = new File(projectDir,
+			storageName.substring(storageName.length() - 3, storageName.length() - 1));
+		assertTrue(storageDir.isDirectory());
 		new IndexedPropertyFile(storageDir, "-1234567", "/", "invalidItem").writeState();
 
 		try {
@@ -338,6 +330,28 @@ public class IndexedLocalFileSystemTest extends AbstractLocalFileSystemTest {
 			}
 		}
 		fail("Missing index digest");
+	}
+
+	private int findIndexItemLineIndex(List<String> lines, String itemName) {
+		for (int i = 0; i < lines.size(); i++) {
+			String line = lines.get(i);
+			if (!line.startsWith(IndexedLocalFileSystem.INDEX_ITEM_INDENT)) {
+				continue;
+			}
+			String entry = line.substring(IndexedLocalFileSystem.INDEX_ITEM_INDENT.length());
+			int storageSeparator = entry.indexOf(':');
+			if (storageSeparator < 0) {
+				continue;
+			}
+			int nameSeparator = entry.indexOf(':', storageSeparator + 1);
+			String indexedItemName = entry.substring(storageSeparator + 1,
+				nameSeparator < 0 ? entry.length() : nameSeparator);
+			if (itemName.equals(indexedItemName)) {
+				return i;
+			}
+		}
+		fail("Missing index entry for " + itemName);
+		return -1;
 	}
 
 	private String getDigest(List<String> lines) {
