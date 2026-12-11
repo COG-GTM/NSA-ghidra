@@ -104,7 +104,8 @@ public abstract class AbstractTraceRmiListener {
 				handler = new TraceRmiHandler(plugin, client, token);
 				client.setSoTimeout(0);
 			}
-			catch (TraceRmiError | IOException e) {
+			catch (RuntimeException | IOException e) {
+				// Whatever an unauthenticated peer provokes must not stop the listener
 				Msg.warn(this,
 					"Rejected Trace RMI connection from " + remote + ": " + e.getMessage());
 				continue;

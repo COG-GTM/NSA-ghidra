@@ -168,7 +168,7 @@ public class TraceRmiPerformanceTest extends AbstractGhidraHeadedDebuggerIntegra
 		private CompletableFuture<RootMessage> receive() {
 			return CompletableFuture.supplyAsync(() -> {
 				try {
-					return TraceRmiHandler.recvDelimited(in);
+					return TraceRmiHandler.recvDelimited(in, Integer.MAX_VALUE);
 				}
 				catch (IOException e) {
 					return ExceptionUtils.rethrow(e);

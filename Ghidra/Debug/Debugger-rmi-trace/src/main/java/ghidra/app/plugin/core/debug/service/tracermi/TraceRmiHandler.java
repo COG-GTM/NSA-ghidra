@@ -76,6 +76,7 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 	 * specifies up to the minor, not patch, release.
 	 */
 	public static final String VERSION = "12.0";
+	protected static final int MAX_NEGOTIATE_PACKET_LENGTH = 16 * 1024 * 1024;
 
 	protected static class VersionMismatchError extends TraceRmiError {
 		public VersionMismatchError(String remote) {
@@ -445,7 +446,9 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 	protected RootMessage receive() {
 		try {
 			// May return null when the socket is closed normally
-			return recvDelimited(in);
+			// The peer is not trusted until negotiation completes, so bound what it can allocate
+			return recvDelimited(in,
+				negotiate.isDone() ? Integer.MAX_VALUE : MAX_NEGOTIATE_PACKET_LENGTH);
 		}
 		catch (IOException e) {
 			// Also return null for abnormal closure
@@ -477,12 +480,15 @@ public class TraceRmiHandler extends AbstractTraceRmiConnection {
 		return buf;
 	}
 
-	protected static RootMessage recvDelimited(InputStream in) throws IOException {
+	protected static RootMessage recvDelimited(InputStream in, int maxLen) throws IOException {
 		byte[] lenBuf = recvAll(in, Integer.BYTES);
 		if (lenBuf == null) {
 			return null;
 		}
 		int len = ByteBuffer.wrap(lenBuf).getInt();
+		if (len < 0 || len > maxLen) {
+			throw new IOException("Invalid packet length: " + len);
+		}
 		byte[] datBuf = recvAll(in, len);
 		if (datBuf == null) {
 			return null;
