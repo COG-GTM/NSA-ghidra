@@ -304,6 +304,19 @@ public class IndexedLocalFileSystemTest extends AbstractLocalFileSystemTest {
 		assertArrayEquals(originalIndex, Files.readAllBytes(indexFile.toPath()));
 	}
 
+	@Test
+	public void testRebuildLogsInvalidPropertyFileNameInHiddenDirectory() throws Exception {
+		createNormalTextItem("existingItem");
+		fs.dispose();
+
+		File hiddenDir = new File(projectDir, ".hidden");
+		assertTrue(hiddenDir.mkdir());
+		new IndexedPropertyFile(hiddenDir, "zzzzzzzz", "/", "hiddenItem").writeState();
+
+		assertFalse(IndexedV1LocalFileSystem.rebuild(projectDir));
+		assertTrue(new File(projectDir, IndexedLocalFileSystem.REBUILD_ERROR_FILE).exists());
+	}
+
 	private void createNormalTextItem(String name) throws Exception {
 		fs.createTextDataItem("/", name, FileIDFactory.createFileID(), "text", "contents", null,
 			"test");

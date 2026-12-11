@@ -626,6 +626,13 @@ public class IndexedLocalFileSystem extends LocalFileSystem {
 	private void rebuildDirectoryIndex(File dir) throws IOException {
 		for (File f : dir.listFiles()) {
 			if (f.isFile() && f.getName().endsWith(PROPERTY_EXT)) {
+				String fileName = f.getName();
+				String storageName = fileName.substring(0,
+					fileName.length() - PROPERTY_EXT.length());
+				if (!isValidStorageName(storageName)) {
+					logRebuildError("Invalid item property file name: " + f);
+					continue;
+				}
 				try {
 					if (!addFileToIndex(new IndexedPropertyFile(f))) {
 						logRebuildError("Invalid item property file: " + f);
