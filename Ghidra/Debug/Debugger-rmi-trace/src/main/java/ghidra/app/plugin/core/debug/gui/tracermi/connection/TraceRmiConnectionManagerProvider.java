@@ -31,7 +31,6 @@ import docking.ActionContext;
 import docking.WindowPosition;
 import docking.action.DockingAction;
 import docking.action.builder.ActionBuilder;
-import docking.widgets.dialogs.MultiLineMessageDialog;
 import docking.widgets.tree.*;
 import ghidra.app.plugin.core.debug.DebuggerPluginPackage;
 import ghidra.app.plugin.core.debug.gui.DebuggerResources;
@@ -385,11 +384,15 @@ public class TraceRmiConnectionManagerProvider extends ComponentProviderAdapter 
 				listening + ". " + instruction + " " + assignment + " to connect.");
 			return;
 		}
-		// The HTML text pane wraps, so the token is not cut off, and its text can be selected
-		Swing.runLater(() -> MultiLineMessageDialog.showMessageDialog(getComponent(),
-			"Trace RMI", null,
-			"<html>" + listening + ". " + instruction + ":<br><br>" + assignment,
-			MultiLineMessageDialog.INFORMATION_MESSAGE));
+		Swing.runLater(() -> {
+			// A wrapping text area keeps the whole token visible and lets the user copy it
+			JTextArea area = new JTextArea(assignment, 2, 48);
+			area.setEditable(false);
+			area.setLineWrap(true);
+			JOptionPane.showMessageDialog(getComponent(),
+				new Object[] { listening + ".", instruction + ":", area }, "Trace RMI",
+				JOptionPane.INFORMATION_MESSAGE);
+		});
 	}
 
 	private void doActionStartServerActivated(ActionContext __) {
