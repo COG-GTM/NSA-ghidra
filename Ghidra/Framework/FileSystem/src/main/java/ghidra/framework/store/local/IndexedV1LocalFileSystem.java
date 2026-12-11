@@ -90,12 +90,19 @@ public class IndexedV1LocalFileSystem extends IndexedLocalFileSystem {
 			fileId = name.substring(index + 1);
 			name = name.substring(0, index);
 		}
+		if (!isValidStorageName(storageName) ||
+			(fileId != null && !isValidFileID(fileId))) {
+			return null;
+		}
 		return new Item(parent, name, fileId, storageName);
 	}
 
 	@Override
 	protected synchronized void fileIdChanged(ItemPropertyFile pfile, String oldFileId)
 			throws IOException {
+		if (pfile.getFileID() != null && !isValidFileID(pfile.getFileID())) {
+			throw new IOException("Invalid file ID");
+		}
 		indexJournal.open();
 		try {
 			Folder folder = getFolder(pfile.getParentPath(), GetFolderOption.READ_ONLY);
