@@ -5,7 +5,7 @@ ghidra.app.plugin.core.debug.service.tracermi.TraceRmiTargetTest tests=1 skipped
 ghidra.app.plugin.core.debug.gui.tracermi.RemoteMethodInvocationDialogTest tests=2 skipped=0 failures=0 errors=0
 ghidra.app.plugin.core.debug.gui.tracermi.connection.TraceRmiConnectionManagerProviderTest tests=17 skipped=0 failures=0 errors=0
 ghidra.app.plugin.core.debug.service.tracermi.RemoteMethodTest tests=10 skipped=0 failures=0 errors=0
-ghidra.app.plugin.core.debug.service.tracermi.TraceRmiAuthenticationTest tests=6 skipped=0 failures=0 errors=0
+ghidra.app.plugin.core.debug.service.tracermi.TraceRmiAuthenticationTest tests=7 skipped=0 failures=0 errors=0
 agent.TraceRmiPythonClientTest tests=13 skipped=0 failures=0 errors=0
 ghidra.app.plugin.core.debug.gui.tracermi.launcher.TraceRmiLauncherServicePluginTest tests=3 skipped=1 failures=1 errors=0
 ghidra.app.plugin.core.debug.gui.tracermi.launcher.ScriptTraceRmiLaunchOfferTest tests=13 skipped=0 failures=0 errors=0

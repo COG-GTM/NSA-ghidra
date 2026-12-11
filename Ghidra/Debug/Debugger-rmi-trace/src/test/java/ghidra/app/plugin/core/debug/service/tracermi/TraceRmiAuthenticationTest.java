@@ -73,7 +73,8 @@ public class TraceRmiAuthenticationTest extends AbstractGhidraHeadedDebuggerTest
 					.iterator()
 					.next()
 					.getToken()));
-		assertTrue(traceRmiService.getAllConnections().isEmpty());
+		// The handler is removed just after the error reply is sent
+		waitForCondition(() -> traceRmiService.getAllConnections().isEmpty());
 
 		// The front end must have closed the socket, so nominal requests cannot be dispatched
 		ProtobufSocket<RootMessage> socket = new ProtobufSocket<>(channel, RootMessage::parseFrom);
@@ -153,6 +154,28 @@ public class TraceRmiAuthenticationTest extends AbstractGhidraHeadedDebuggerTest
 	}
 
 	@Test
+	public void testAcceptorSurvivesInvalidPacketLength() throws Exception {
+		TraceRmiAcceptor acceptor = traceRmiService.acceptOne(new InetSocketAddress("127.0.0.1", 0));
+		CompletableFuture<TraceRmiConnection> accepted = acceptAsync(acceptor);
+		for (int len : new int[] { -1, Integer.MAX_VALUE }) {
+			try (SocketChannel channel = SocketChannel.open(acceptor.getAddress())) {
+				channel.write(java.nio.ByteBuffer.allocate(4).putInt(len).flip());
+				// The front end closes the socket without allocating or dispatching
+				assertEquals(-1, channel.read(java.nio.ByteBuffer.allocate(4)));
+			}
+			catch (IOException e) {
+				// Connection reset is also acceptable
+			}
+		}
+		assertFalse(accepted.isDone());
+		try (SocketChannel channel = SocketChannel.open(acceptor.getAddress())) {
+			RootMessage reply = negotiate(channel, acceptor.getToken());
+			assertEquals(RootMessage.MsgCase.REPLY_NEGOTIATE, reply.getMsgCase());
+			accepted.get(5, TimeUnit.SECONDS).close();
+		}
+	}
+
+	@Test
 	public void testServerRejectsMissingAndWrongTokenThenAcceptsCorrect() throws Exception {
 		traceRmiService.setServerAddress(new InetSocketAddress("127.0.0.1", 0));
 		assertNull(traceRmiService.getServerToken());
@@ -166,7 +189,8 @@ public class TraceRmiAuthenticationTest extends AbstractGhidraHeadedDebuggerTest
 					SocketChannel.open(traceRmiService.getServerAddress())) {
 					RootMessage reply = negotiate(channel, bad);
 					assertEquals(RootMessage.MsgCase.ERROR, reply.getMsgCase());
-					assertTrue(traceRmiService.getAllConnections().isEmpty());
+					// The handler is removed just after the error reply is sent
+					waitForCondition(() -> traceRmiService.getAllConnections().isEmpty());
 				}
 			}
 			try (SocketChannel channel = SocketChannel.open(traceRmiService.getServerAddress())) {
